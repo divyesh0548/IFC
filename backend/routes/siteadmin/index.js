@@ -2,6 +2,7 @@ const express = require('express');
 const controller = require('../../controllers/siteadmin/siteadmin');
 const controlsLibraryController = require('../../controllers/siteadmin/controls_library');
 const userQueryController = require('../../controllers/user_query');
+const userManualVideosController = require('../../controllers/siteadmin/user_manual_videos');
 const { verifySiteadminAuth } = require('../../modules/auth/auth.middleware');
 
 const router = express.Router();
@@ -56,5 +57,9 @@ router.post(
 
 router.get('/user-queries', verifySiteadminAuth, userQueryController.getUserQueries);
 router.patch('/user-queries/:id/reviewed', verifySiteadminAuth, userQueryController.markUserQueryReviewed);
+
+router.get('/user-manual-videos', verifySiteadminAuth, userManualVideosController.list);
+router.post('/user-manual-videos', verifySiteadminAuth, userManualVideosController.handleUpload, userManualVideosController.save);
+router.delete('/user-manual-videos/:role', verifySiteadminAuth, userManualVideosController.remove);
 
 module.exports = router;

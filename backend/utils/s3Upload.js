@@ -141,6 +141,9 @@ function getContentType(fileName) {
     '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     '.xls': 'application/vnd.ms-excel',
     '.csv': 'text/csv',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mov': 'video/quicktime',
   };
   return contentTypes[ext] || 'application/octet-stream';
 }
@@ -191,11 +194,13 @@ async function deleteFileFromS3(s3Key) {
  * @param {number} expiresIn - URL expiration time in seconds (default: 3600 = 1 hour)
  * @returns {Promise<string>} - The presigned URL
  */
-async function getPresignedUrl(s3Key, expiresIn = 3600) {
+async function getPresignedUrl(s3Key, expiresIn = 3600, options = {}) {
   try {
     const command = new GetObjectCommand({
       Bucket: BUCKET_NAME,
       Key: s3Key,
+      ...(options.responseContentType ? { ResponseContentType: options.responseContentType } : {}),
+      ...(options.responseContentDisposition ? { ResponseContentDisposition: options.responseContentDisposition } : {}),
     });
     
     const url = await getSignedUrl(s3Client, command, { expiresIn });

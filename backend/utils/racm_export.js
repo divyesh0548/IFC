@@ -115,6 +115,28 @@ async function getRacmExportData(client, {
     valuesByForm.set(value.form_id, formValues);
   }
 
+  const [sampleDocsResult, userDocsResult] = await Promise.all([
+    client.query('SELECT form_id, sample_doc AS s3_key FROM sample_docs WHERE form_id = ANY($1::text[]) AND NULLIF(TRIM(sample_doc), \'\') IS NOT NULL ORDER BY id', [formIds]),
+    client.query('SELECT form_id, doc_uploaded_by_user AS s3_key FROM racm_docs WHERE form_id = ANY($1::text[]) AND NULLIF(TRIM(doc_uploaded_by_user), \'\') IS NOT NULL ORDER BY id', [formIds]),
+  ]);
+  const urlsByForm = new Map();
+  for (const [kind, result] of [['sample', sampleDocsResult], ['user', userDocsResult]]) {
+    for (const doc of result.rows) {
+      try {
+        const fileName = String(doc.s3_key).split(/[\\/]/).pop() || 'Document';
+        const safeDownloadName = fileName.replace(/["\\\r\n]/g, '_');
+        const url = await getPresignedUrl(doc.s3_key, 604800, {
+          responseContentDisposition: `attachment; filename="${safeDownloadName}"`,
+        });
+        const current = urlsByForm.get(doc.form_id) || { sample: [], user: [] };
+        current[kind].push({ url, name: fileName });
+        urlsByForm.set(doc.form_id, current);
+      } catch (error) {
+        console.warn(`RACM export document URL unavailable for ${doc.form_id}:`, error.message);
+      }
+    }
+  }
+
   return {
     records: records.map((record) => {
       const exportedRecord = Object.fromEntries(
@@ -123,6 +145,8 @@ async function getRacmExportData(client, {
       return {
         ...exportedRecord,
         custom_values: valuesByForm.get(record._form_id) || {},
+        sample_document_links: urlsByForm.get(record._form_id)?.sample || [],
+        user_document_links: urlsByForm.get(record._form_id)?.user || [],
       };
     }),
     columns: RACM_EXPORT_COLUMNS.map(({ key, label }) => ({ key, label })),
@@ -130,6 +154,7 @@ async function getRacmExportData(client, {
       field_id: field.field_id,
       field_key: field.field_key,
       label: field.label,
+      section_key: field.section_key,
       template_name: field.template_name,
       unit_name: field.unit_name,
     })),
@@ -137,3 +162,4 @@ async function getRacmExportData(client, {
 }
 
 module.exports = { getRacmExportData, RACM_EXPORT_COLUMNS };
+const { getPresignedUrl } = require('./s3Upload');

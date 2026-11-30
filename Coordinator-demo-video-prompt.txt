@@ -1,10 +1,10 @@
 User manual video generation prompt for coordinator:
 
-Use flow-video-recorder to create a comprehensive and concise explanatory video of my IFC website at [http://localhost:5174] for only company coordinator user.
+Use flow-video-recorder to create a comprehensive and concise explanatory video of my IFC website at [http://localhost:80] for only company coordinator user.
 
 Show these features in order: [User Management, RACM Communication, RACM Templates, Creating & Uploading RACMs, RACM Management, RACM Assignment, Reports, RACM Change Requests, Deficiency Response Submission].
 
-Inspect the website and write a clear narration script based on its actual features. Record the real website with English voice-over, captions, and cursor highlights. Use free audio libraries for audio. Save the finished video as output/ifc-coordinator-manul.mp4.
+Inspect the website and write a clear narration script based on its actual features. Record the real website with English voice-over, captions, and cursor highlights. Use free audio libraries for audio. Save the finished video as output/ifc-coordinator-manual.mp4.
 
 Generate narration once and reuse the audio when retrying the recording to conserve credits.
 

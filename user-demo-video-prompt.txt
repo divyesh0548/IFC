@@ -1,10 +1,10 @@
 User manual video generation prompt for process owner:
 
-Use flow-video-recorder to create a comprehensive and concise explanatory video of my IFC website at [http://localhost:5174] for only process owner user.
+Use flow-video-recorder to create a comprehensive and concise explanatory video of my IFC website at [http://localhost:80] for only process owner user.
 
 Show these features in order: [Dashboard and filters, sending RACM for approval, requesting chnages, resubmission of rejected control, sending mitigation plan in ineffective RACM.].
 
-Inspect the website and write a clear narration script based on its actual features. Record the real website with English voice-over, captions, and cursor highlights. Use free audio libraries for audio. Save the finished video as output/ifc-coordinator-manul.mp4.
+Inspect the website and write a clear narration script based on its actual features. Record the real website with English voice-over, captions, and cursor highlights. Use free audio libraries for audio. Save the finished video as output/ifc-process-owner-manual.mp4.
 
 Generate narration once and reuse the audio when retrying the recording to conserve credits.
 

@@ -20,12 +20,14 @@ const Company_Management = lazy(() => import('./pages/siteadmin/Company_Manageme
 const CompanyCreation = lazy(() => import('./pages/siteadmin/CompanyCreation'))
 const CompanyDetail = lazy(() => import('./pages/siteadmin/CompanyDetail'))
 const AuditorManagement = lazy(() => import('./pages/siteadmin/AuditorManagement'))
-const Siteadmin_Dashboard = lazy(() => import('./pages/siteadmin/Siteadmin_dashboard'))
+const Siteadmin_Dashboard = lazy(() => import('./pages/siteadmin/Siteadmin_Dashboard'))
 const SiteadminBusinessProcessManagement = lazy(() => import('./pages/siteadmin/BusinessProcessManagement'))
 const ControlsLibraryUpload = lazy(() => import('./pages/siteadmin/ControlsLibraryUpload'))
 const ControlsLibrary = lazy(() => import('./pages/siteadmin/ControlsLibrary'))
 const ControlsLibraryEdit = lazy(() => import('./pages/siteadmin/ControlsLibraryEdit'))
 const UserQueries = lazy(() => import('./pages/siteadmin/UserQueries'))
+const UserManualVideos = lazy(() => import('./pages/siteadmin/UserManualVideos'))
+const UserManualVideo = lazy(() => import('./pages/UserManualVideo'))
 
 const AuditorHome = lazy(() => import('./pages/auditor/Auditor_Home'))
 const Auditor_dashboard = lazy(() => import('./pages/auditor/Auditor_dashboard'))
@@ -69,7 +71,6 @@ const CompanyAdminFormDetail = lazy(() => import('./pages/company_admin/CompanyA
 
 const ApproverHome = lazy(() => import('./pages/approver/ApproverHome'))
 const ApproverDashboard = lazy(() => import('./pages/approver/ApproverDashboard'))
-const ApproverRacmExport = lazy(() => import('./pages/approver/ApproverRacmExport'))
 const ApproverFormDetail = lazy(() => import('./pages/approver/ApproverFormDetail'))
 
 const DashboardLayout = lazy(() => import('./components/DashboardLayout'))
@@ -248,6 +249,7 @@ function App() {
               <Route path="controls-library/upload" element={<ControlsLibraryUpload />} />
               <Route path="controls-library/:id" element={<ControlsLibraryEdit />} />
               <Route path="user-queries" element={<UserQueries />} />
+              <Route path="user-manual-videos" element={<UserManualVideos />} />
               <Route path="company/:company_identifier" element={<CompanyDetail />} />
               <Route path="*" element={<Navigate to={ROLE_HOME_ROUTES.siteadmin} replace />} />
             </Route>
@@ -285,8 +287,8 @@ function App() {
               <Route path="home" element={<ApproverHome />} />
               <Route path="company-details" element={<CompanyDetailsPage />} />
               <Route path="dashboard" element={<ApproverDashboard />} />
-              <Route path="racm-export" element={<ApproverRacmExport />} />
               <Route path="form/:form_id" element={<ApproverFormDetail />} />
+              <Route path="user-manual" element={<UserManualVideo />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="*" element={<Navigate to={ROLE_HOME_ROUTES.approver} replace />} />
             </Route>
@@ -305,6 +307,7 @@ function App() {
               <Route path="company-details" element={<CompanyDetailsPage />} />
               <Route path="dashboard" element={<User_dashboard />} />
               <Route path="form/:form_id" element={<UserFormDetail />} />
+              <Route path="user-manual" element={<UserManualVideo />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="*" element={<Navigate to={ROLE_HOME_ROUTES.user} replace />} />
             </Route>
@@ -344,6 +347,7 @@ function App() {
               <Route path="manual-control-creation" element={<CreateControlForm />} />
               <Route path="library-control-creation" element={<CreateControlFormFromLibrary />} />
               <Route path="form/:form_id" element={<FormDetail />} />
+              <Route path="user-manual" element={<UserManualVideo />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="*" element={<Navigate to={ROLE_HOME_ROUTES.company_co} replace />} />
             </Route>
@@ -367,6 +371,7 @@ function App() {
               <Route path="racms" element={<CompanyAdminRacmDashboard />} />
               <Route path="ifc-report" element={<CompanyAdminIfcReport />} />
               <Route path="form/:form_id" element={<CompanyAdminFormDetail />} />
+              <Route path="user-manual" element={<UserManualVideo />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="*" element={<Navigate to={ROLE_HOME_ROUTES.company_admin} replace />} />
             </Route>

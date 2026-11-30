@@ -9,6 +9,8 @@ import DialogActions from '@mui/material/DialogActions'
 import TextField from '@mui/material/TextField'
 import MenuItem from '@mui/material/MenuItem'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
+import OndemandVideoRoundedIcon from '@mui/icons-material/OndemandVideoRounded'
+import { Link as RouterLink, useLocation } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
@@ -20,6 +22,11 @@ const QUERY_TYPE_OPTIONS = [
 
 function HomeHelpSupport({ disabled = false }) {
   const theme = useTheme()
+  const { pathname } = useLocation()
+  const manualPath = pathname.startsWith('/company-co') ? '/company-co/user-manual'
+    : pathname.startsWith('/company_admin') ? '/company_admin/user-manual'
+      : pathname.startsWith('/approver') ? '/approver/user-manual'
+        : '/user/user-manual'
   const [dialogOpen, setDialogOpen] = useState(false)
   const [typeOfQuery, setTypeOfQuery] = useState('Website Issue')
   const [explanation, setExplanation] = useState('')
@@ -85,6 +92,23 @@ function HomeHelpSupport({ disabled = false }) {
           zIndex: 2,
         }}
       >
+        <Box sx={{ display: 'flex', gap: 1 }}>
+        <Button
+          component={RouterLink}
+          to={manualPath}
+          variant="outlined"
+          size="small"
+          startIcon={<OndemandVideoRoundedIcon />}
+          sx={{
+            textTransform: 'none', fontWeight: 700, borderRadius: 999,
+            borderColor: alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.35 : 0.28),
+            color: theme.palette.primary.main,
+            backgroundColor: alpha(theme.palette.background.paper, theme.palette.mode === 'dark' ? 0.72 : 0.9),
+            boxShadow: theme.palette.mode === 'dark' ? '0 8px 20px rgba(0, 0, 0, 0.24)' : '0 8px 20px rgba(15, 23, 42, 0.08)',
+          }}
+        >
+          User Manual
+        </Button>
         <Button
           onClick={handleOpen}
           variant="outlined"
@@ -108,6 +132,7 @@ function HomeHelpSupport({ disabled = false }) {
         >
           Help
         </Button>
+        </Box>
       </Box>
 
       <Dialog open={dialogOpen} onClose={handleClose} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 3 } }}>

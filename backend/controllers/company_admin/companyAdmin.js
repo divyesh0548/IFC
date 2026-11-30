@@ -14,6 +14,7 @@ const {
   rejectionTimestampUtcSql,
 } = require('../../utils/sqlUtcTimestamps');
 const { buildIfcReport, emptyIfcReportPayload } = require('../../utils/ifc_report');
+const { getRacmExportData } = require('../../utils/racm_export');
 
 function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
@@ -1588,9 +1589,49 @@ async function getIfcReport(req, res) {
   }
 }
 
+async function getIfcReportExportUnits(req, res) {
+  const companyIdentifier = String(req.user?.company_identifier || '').trim();
+  try {
+    const unitId = String(req.query.unit_id || '').trim();
+    const result = await pool.query(`SELECT c.company_name, cum.company_identifier, cum.unit_id, cum.unit_name FROM company_unit_master cum LEFT JOIN companies c ON c.company_identifier = cum.company_identifier WHERE cum.company_identifier = $1 ORDER BY cum.unit_name, cum.unit_id`, [companyIdentifier]);
+    const units = result.rows;
+    let filters = { financialYears: [], businessProcesses: [] };
+    if (unitId && units.some((unit) => String(unit.unit_id).trim() === unitId)) {
+      const values = await pool.query(`SELECT DISTINCT TRIM(financial_year) AS financial_year, TRIM(business_process) AS business_process FROM control_forms WHERE company_identifier = $1 AND unit_id = $2 AND LOWER(TRIM(COALESCE(status,''))) = 'approved' ORDER BY 1,2`, [companyIdentifier, unitId]);
+      filters = { financialYears: [...new Set(values.rows.map((row) => row.financial_year).filter(Boolean))], businessProcesses: [...new Set(values.rows.map((row) => row.business_process).filter(Boolean))] };
+    }
+    return res.json({ success: true, data: { units, ...filters } });
+  } catch (error) {
+    console.error('Company admin RACM export units error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load export units' });
+  }
+}
+
+async function exportIfcReportRacms(req, res) {
+  const companyIdentifier = String(req.user?.company_identifier || '').trim();
+  const unitId = String(req.query.unit_id || '').trim();
+  const financialYear = String(req.query.financial_year || '').trim();
+  const businessProcess = String(req.query.business_process || '').trim();
+  if (!unitId || !financialYear) return res.status(400).json({ success: false, message: 'Unit and financial year are required' });
+  try {
+    const unit = await pool.query('SELECT 1 FROM company_unit_master WHERE company_identifier = $1 AND unit_id = $2 LIMIT 1', [companyIdentifier, unitId]);
+    if (!unit.rowCount) return res.status(403).json({ success: false, message: 'Unit is outside your company' });
+    const data = await getRacmExportData(pool, {
+      whereSql: `cf.company_identifier = $1 AND NULLIF(TRIM(cf.unit_id), '') = $2 AND TRIM(COALESCE(cf.financial_year, '')) = $3 ${businessProcess ? "AND TRIM(COALESCE(cf.business_process, '')) = $4" : ''}`,
+      queryParams: businessProcess ? [companyIdentifier, unitId, financialYear, businessProcess] : [companyIdentifier, unitId, financialYear],
+    });
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Company admin RACM export error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to export RACMs' });
+  }
+}
+
 module.exports = {
   getHomeStats,
   getIfcReport,
+  getIfcReportExportUnits,
+  exportIfcReportRacms,
   getUnitManagement,
   getUsers,
   createCompanyUnit,

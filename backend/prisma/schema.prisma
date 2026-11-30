@@ -736,3 +736,18 @@ model CompanyEmailTemplate {
   @@index([companyIdentifier])
   @@map("company_email_templates")
 }
+
+model UserManualVideo {
+  id               Int      @id @default(autoincrement())
+  role             String   @unique @db.VarChar(50)
+  title            String   @db.VarChar(255)
+  originalFileName String   @map("original_file_name") @db.VarChar(255)
+  s3Key            String   @map("s3_key") @db.VarChar(1024)
+  mimeType         String   @map("mime_type") @db.VarChar(100)
+  fileSize         BigInt   @map("file_size")
+  uploadedBy       String   @map("uploaded_by") @db.VarChar(255)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("user_manual_videos")
+}

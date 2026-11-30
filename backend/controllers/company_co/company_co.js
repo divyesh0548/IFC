@@ -7147,6 +7147,8 @@ async function exportIfcReportRacms(req, res) {
     const coordinatorEmail = normalizeEmail(req.user?.email_id);
     const includeAll = String(req.query.include_all || '').trim().toLowerCase() === 'true';
     const unitId = String(req.query.unit_id || '').trim();
+    const financialYear = String(req.query.financial_year || '').trim();
+    const businessProcess = String(req.query.business_process || '').trim();
     if (!unitId) {
       return res.status(400).json({ success: false, message: 'A unit is required for export' });
     }
@@ -7157,11 +7159,11 @@ async function exportIfcReportRacms(req, res) {
       return res.status(403).json({ success: false, message: 'You are not assigned to this unit' });
     }
 
+    if (!financialYear) return res.status(400).json({ success: false, message: 'Financial year is required' });
     const data = await getRacmExportData(pool, {
-      whereSql: `cf.company_identifier = $1
-        AND NULLIF(TRIM(cf.unit_id), '') = $2`,
-      queryParams: [companyIdentifier, unitId],
-      includeAll,
+      whereSql: `cf.company_identifier = $1 AND NULLIF(TRIM(cf.unit_id), '') = $2 AND TRIM(COALESCE(cf.financial_year, '')) = $3 ${businessProcess ? "AND TRIM(COALESCE(cf.business_process, '')) = $4" : ''}`,
+      queryParams: businessProcess ? [companyIdentifier, unitId, financialYear, businessProcess] : [companyIdentifier, unitId, financialYear],
+      includeAll: false,
     });
 
     return res.status(200).json({ success: true, data });
@@ -7176,7 +7178,13 @@ async function getIfcReportExportUnits(req, res) {
     const companyIdentifier = String(req.user?.company_identifier || '').trim();
     const coordinatorEmail = normalizeEmail(req.user?.email_id);
     const units = await getCoordinatorMappedUnits(companyIdentifier, coordinatorEmail);
-    return res.status(200).json({ success: true, data: { units } });
+    const unitId = String(req.query.unit_id || '').trim();
+    let filters = { financialYears: [], businessProcesses: [] };
+    if (unitId && units.some((unit) => String(unit.unit_id).trim() === unitId)) {
+      const values = await pool.query(`SELECT DISTINCT TRIM(financial_year) AS financial_year, TRIM(business_process) AS business_process FROM control_forms WHERE company_identifier = $1 AND unit_id = $2 AND LOWER(TRIM(COALESCE(status,''))) = 'approved' ORDER BY 1,2`, [companyIdentifier, unitId]);
+      filters = { financialYears: [...new Set(values.rows.map((row) => row.financial_year).filter(Boolean))], businessProcesses: [...new Set(values.rows.map((row) => row.business_process).filter(Boolean))] };
+    }
+    return res.status(200).json({ success: true, data: { units, ...filters } });
   } catch (error) {
     console.error('Company coordinator RACM export units error:', error);
     return res.status(500).json({ success: false, message: 'Failed to load export units' });

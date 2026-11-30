@@ -35,26 +35,10 @@ function logScheduledJobError(jobName, error) {
 const app = express();
 const PORT = process.env.PORT;
 
-function buildAllowedOrigins() {
-  const configuredOrigins = [
-    process.env.VITE_FRONTEND_URL,
-  ]
-    .filter(Boolean) // filter out any falsy values
-    .flatMap((value) => String(value).split(','))
-    .map((value) => value.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-  
-  // using set to avoid duplicates
-  return new Set([
-    ...configuredOrigins,
-    'http://localhost:5173',
-    'http://localhost:3000',
-    'http://127.0.0.1:5173',
-    'http://192.168.1.134:5173'
-  ]);
-}
-
-const allowedOrigins = buildAllowedOrigins();
+const allowedOrigins = (process.env.VITE_FRONTEND_URL || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
 // CORS configuration
 app.use(cors({
@@ -64,7 +48,8 @@ app.use(cors({
     }
 
     const normalizedOrigin = String(origin).replace(/\/+$/, '');
-    if (allowedOrigins.has(normalizedOrigin)) {
+    const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin);
+    if (allowedOrigins.includes(normalizedOrigin) || isLocalhost) {
       return callback(null, true);
     }
 

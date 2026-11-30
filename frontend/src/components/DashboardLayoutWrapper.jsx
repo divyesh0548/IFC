@@ -22,6 +22,7 @@ import PersonAddIcon from '@mui/icons-material/PersonAdd'
 import UploadFileIcon from '@mui/icons-material/UploadFile'
 import AccountTreeIcon from '@mui/icons-material/AccountTree'
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks'
+import OndemandVideoIcon from '@mui/icons-material/OndemandVideo'
 
 const DRAWER_WIDTH = 240
 
@@ -51,6 +52,11 @@ const getNavigationForRole = (role) => {
           path: '/siteadmin/auditors',
           title: 'Auditors',
           icon: <PersonAddIcon />,
+        },
+        {
+          path: '/siteadmin/user-manual-videos',
+          title: 'User Manual Videos',
+          icon: <OndemandVideoIcon />,
         }
       )
       break
@@ -71,6 +77,11 @@ const getNavigationForRole = (role) => {
           path: '/company-co/control-creation',
           title: 'Upload Excel',
           icon: <UploadFileIcon />,
+        },
+        {
+          path: '/company-co/user-manual',
+          title: 'User Manual',
+          icon: <OndemandVideoIcon />,
         }
       )
       break
@@ -86,6 +97,11 @@ const getNavigationForRole = (role) => {
           path: '/user/dashboard',
           title: 'Dashboard',
           icon: <DashboardIcon />,
+        },
+        {
+          path: '/user/user-manual',
+          title: 'User Manual',
+          icon: <OndemandVideoIcon />,
         }
       )
       break
@@ -96,7 +112,19 @@ const getNavigationForRole = (role) => {
           path: '/approver/dashboard',
           title: 'Dashboard',
           icon: <DashboardIcon />,
+        },
+        {
+          path: '/approver/user-manual',
+          title: 'User Manual',
+          icon: <OndemandVideoIcon />,
         }
+      )
+      break
+
+    case 'company_admin':
+      baseNav.push(
+        { path: '/company_admin/home', title: 'Home', icon: <DashboardIcon /> },
+        { path: '/company_admin/user-manual', title: 'User Manual', icon: <OndemandVideoIcon /> }
       )
       break
     

@@ -20,7 +20,7 @@ Please review the uploaded documents and Approve/Reject based on your judgement.
 RACM Link: http://localhost:5173/approver/form/6ZWFHA29YQQ6A38
 
 Regards,
-Sharp and Tannan Associates
+XYZ Company
 
 
 
@@ -60,7 +60,7 @@ Please upload the documents and submit at your earliest convenience.
 RACM Link: {frontendURL}/user/form/{form_id}
 
 Regards,
-Sharp and Tannan Associates
+XYZ Company
 
 
 
@@ -103,7 +103,7 @@ Please review the uploaded documents and Approve/Reject based on your judgement.
 RACM Link: {frontendURL}/approver/form/{form_id}
 
 Regards,
-Sharp and Tannan Associates
+XYZ Company
 
 
 
@@ -137,10 +137,10 @@ You can review the feedback above, upload the necessary documents for it, and re
 
 RACM Link: {frontendURL}/user/form/{form_id}
 
-Thank you for using the IFC system.
+Thank you for using Strata.
 
 Best regards,
-Sharp and Tannan Associates
+XYZ Company
 
 
 
@@ -171,10 +171,10 @@ Action required: the Process Owner or Company Coordinator must submit a Mitigati
 
 RACM Link: {frontendURL}/user/form/{form_id}
 
-Thank you for using the IFC system.
+Thank you for using Strata.
 
 Best regards,
-Sharp and Tannan Associates
+XYZ Company
 
 
 
@@ -200,16 +200,16 @@ RACM Details:
 - Standard Control Description: -
 - Financial Year: -
 
-Your RACM has been (deemed Effective) or (Accepted Under Deviation) by the approver.
+Your RACM has been marked Effective or Accepted Under Deviation by the approver. A Not Applicable conclusion may also be selected; in that case, the control cycle is closed.
 
 No further action is required for this RACM.
 
 RACM Link: {frontendURL}/user/form/{form_id}
 
-Thank you for using the IFC system.
+Thank you for using Strata.
 
 Best regards,
-Sharp and Tannan Associates
+XYZ Company
 
 
 
@@ -249,7 +249,7 @@ Please submit a response at your earliest convenience.
 RACM Link: {frontendURL}/user/form/{form_id}
 
 Regards,
-Sharp and Tannan Associates
+XYZ Company
 
 
 
@@ -286,7 +286,181 @@ Please review the plan and mark RACM as Effective if irequirements are satisfied
 RACM Link : {frontendURL}/approver/form/{form_id}
 
 Best regards,
-IFC System
+Strata
+
+
+=============================== FINAL RACM SUBMISSION REMINDER ===============================
+
+Subject: Final reminder - Control EHS19 - Environment, Health and Safety submission pending
+
+Dear Divyesh Parmar,
+
+This is the final reminder that uploading documents for EHS19 control is still pending. The reminder cycle for this control is now closed, and no further reminder emails will be sent.
+
+RACM Details:
+- Control Number: EHS19
+- Unit: Vadodara Plant
+- Business Process: Environment, Health and Safety
+- Standard Control Description: Environmental Statement is submitted by the EPD department in Form V and includes details of annual water and raw material consumption, pollution discharged to the environment per unit of output, hazardous waste generated from production processes and pollution control facilities, and comparison of actual production vis-à-vis installed production capacity (in metric tons per day).
+- Financial Year: 2025-26
+- Due Date: 15 July 2026
+
+Submit the RACM or make a no-further-submission declaration within 1 day of this final reminder. Otherwise, the conclusion will automatically become Failed and the RACM will become read-only.
+
+RACM: http://localhost:5173/user/form/6ZWFHA29YQQ6A38
+
+Regards,
+XYZ Company
+
+
+=============================== FINAL INEFFECTIVE RACM REMINDER ===============================
+
+Subject: Final reminder: Control EHS19 - Environment, Health and Safety is ineffective
+
+Dear Divyesh Parmar,
+
+This is a reminder that your RACM has been marked as ineffective and requires a Mitigation Plan or Compensatory RACM.
+
+RACM Details:
+- Control Number: EHS19
+- Unit: Vadodara Plant
+- Business Process: Environment, Health and Safety
+- Standard Control Description: Environmental Statement is submitted by the EPD department in Form V and includes details of annual water and raw material consumption, pollution discharged to the environment per unit of output, hazardous waste generated from production processes and pollution control facilities, and comparison of actual production vis-à-vis installed production capacity (in metric tons per day).
+- Financial Year: 2025-26
+- Due Date: 15 July 2026
+
+This is the final reminder. Submit your mitigation/compensatory response or make a no-further-submission declaration within 1 day of this final reminder. Otherwise, the conclusion will automatically become Failed and this RACM will become read-only.
+
+RACM Link: http://localhost:5173/user/form/6ZWFHA29YQQ6A38
+
+Regards,
+XYZ Company
+
+
+=============================== RACM CHANGE REQUEST TO COORDINATOR ===============================
+
+Subject: RACM change request: Control EHS19 - Environment, Health and Safety
+
+Dear Coordinator,
+
+A process owner has requested changes to a RACM. Please review the request.
+
+RACM Details:
+- Control Number: EHS19
+- Unit: Vadodara Plant
+- Business Process: Environment, Health and Safety
+- Financial Year: 2025-26
+
+Change Request Details:
+- Request ID: CR-2026-004
+- Requested By: vadodara.comman@gmail.com
+- Fields Requested for Change: 2
+- Reason: Correct the evidence description and due date.
+
+Please review the requested field changes on Strata.
+
+RACM Link: http://localhost:5173/company-co/form/6ZWFHA29YQQ6A38
+
+Best regards,
+Strata
+
+
+=============================== CHANGE REQUEST REVIEW TO PROCESS OWNER ===============================
+
+Subject: RACM change request approved: Control EHS19 - Environment, Health and Safety
+
+Dear Process Owner,
+
+Your RACM change request has been reviewed by the coordinator.
+
+RACM Details:
+- Control Number: EHS19
+- Unit: Vadodara Plant
+- Business Process: Environment, Health and Safety
+- Financial Year: 2025-26
+
+Review Summary:
+- Request ID: CR-2026-004
+- Outcome: Approved
+- Approved Fields: 2
+- Rejected Fields: 0
+- Coordinator Comment: The requested corrections have been approved.
+
+Please review the completed request on Strata.
+
+RACM Link: http://localhost:5173/user/form/6ZWFHA29YQQ6A38
+
+Best regards,
+Strata
+
+
+=============================== INACTIVE RACM NOTICE ===============================
+
+Subject: Strata: Control EHS19 is now inactive
+
+Dear Divyesh Parmar,
+
+Control EHS19 - Environment, Health and Safety is now inactive. It will no longer appear in your active RACM worklist, and reminders for this control will stop.
+
+RACM Link: http://localhost:5173/user/form/6ZWFHA29YQQ6A38
+
+Regards,
+XYZ Company
+
+
+=============================== ACCOUNT INVITATION (PROCESS OWNER) ===============================
+
+Subject: Welcome to IFC - Let's get started
+
+Hi Divyesh Parmar,
+
+Hope you're having a good week!
+
+I am Rina Shah at XYZ Company organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video to get you up to speed. You can watch it here: [Video Link]
+
+Here is a brief overview of Internal Financial Controls.
+
+Internal financial controls are the everyday steps we take to keep our financial information accurate and safe. IFC testing checks whether those steps are working.
+
+The control flow is as follows: You upload evidence that you've performed the control. Our tester reviews it and passes or fails the control based on whether it is working effectively. That's it!
+
+Your evidence is the proof that shows our controls are doing their job.
+
+Here are your login credentials. This is a temporary password; please change it after logging in.
+
+Email ID: vadodara.comman@gmail.com
+Password: TempPass123!
+Portal: http://localhost:5173
+
+Thanks & Regards,
+Rina Shah
+XYZ Company
+
+
+
+
+
+
+=============================== ACCOUNT INVITATION (COMPANY ADMIN) ===============================
+
+Subject: Welcome to XYZ Company - Your Company Admin Account
+
+Hi Divyesh Parmar,
+
+Your account has been created for company XYZ Company.
+
+As Company Admin, you can create and manage units for XYZ Company, add coordinators and approvers, and manage their assignments across the company.
+
+Here are your login credentials. This is a temporary password; please change it after logging in.
+
+Email ID: admin@xyzcompany.com
+Password: TempPass123!
+Portal: http://localhost:5173
+
+If you need assistance during setup, please reach out to the siteadmin.
+
+Thanks & Regards,
+Rina Shah
 
 
 
@@ -323,7 +497,7 @@ Please review the plan and mark RACM as effective if requirements are satisfied.
 RACM: {frontendURL}/approver/form/{form_id}
 
 Best regards,
-IFC System
+Strata
 
 
 
@@ -353,7 +527,7 @@ No further action is required on this.
 RACM: {frontendURL}/user/form/{form_id}
 
 Best regards,
-IFC System
+Strata
 
 
 
@@ -382,9 +556,9 @@ Response Details:
 - Review Decision: Rejected
 - Approver Comment: -
 
-Please review the approver feedback and resubmit the Mitigation/Compensatory Plan on the IFC portal. Otherwise this RACM will remain ineffective.
+Please review the approver feedback and resubmit the Mitigation/Compensatory Plan on the Strata portal. Otherwise this RACM will remain ineffective.
 
 RACM: {frontendURL}/user/form/{form_id}
 
 Best regards,
-IFC System
+Strata

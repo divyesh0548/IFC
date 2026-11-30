@@ -1,0 +1,5 @@
+Fix the greeting text. It overlaps if name is too big.
+
+Also add "Good Evening" into that.
+
+Check the user creation login email body. It should store who created the use, company admin or company coordinator.

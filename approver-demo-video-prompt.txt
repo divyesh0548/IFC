@@ -1,10 +1,10 @@
 User manual video generation prompt for approver:
 
-Use flow-video-recorder to create a comprehensive and concise explanatory video of my IFC website at [http://localhost:5174] for only approver user.
+Use flow-video-recorder to create a comprehensive and concise explanatory video of my IFC website at [http://localhost:80] for only approver user.
 
 Show these features in order: [Dashboard and filters, approving/rejecting RACMs which are sent for approval, reviewing user declaration, reviewing Deficiency response].
 
-Inspect the website and write a clear narration script based on its actual features. Record the real website with English voice-over, captions, and cursor highlights. Use free audio libraries for audio. Save the finished video as output/ifc-coordinator-manul.mp4.
+Inspect the website and write a clear narration script based on its actual features. Record the real website with English voice-over, captions, and cursor highlights. Use free audio libraries for audio. Save the finished video as output/ifc-approver-manual.mp4.
 
 Generate narration once and reuse the audio when retrying the recording to conserve credits.
 
@@ -20,7 +20,7 @@ Display all oeprations and action till last stage where a submit or save button 
 
 Keep video in 2560*1440 resolution and use whatever free audio library you find best. Keep male voice in video.
 
-coordinator login credentials :
+approver login credentials :
 
 approver3.alembic@gmail.com
 Password : 123456
@@ -30,7 +30,7 @@ Login using this credentials, but do not record it. Start recording from dashboa
 Narration style:
 
 - Treat recording instructions, navigation order, and safety requirements as production guidance, not narration. Do not mention the agent, prompt, filming, or why this feature order was chosen.
-- Speak directly to the Company Coordinator user. Explain what each feature does, where to find it, and how to use it.
+- Speak directly to the approver user. Explain what each feature does, where to find it, and how to use it.
 - Do not repeatedly say that the demo will not create, update, save, or submit anything. Avoid statements such as "we will not create or update anything" and "we will follow the sequence rather than jumping to AI features."
 - For forms and actions that must remain untouched, explain the relevant fields and point out the Save or Submit button when useful, then simply do not click it. Keep the no-database-update requirement as an action constraint, not a spoken disclaimer.
 - If narration is revised after recording, keep the existing video and replace only its audio track when the visuals still match. Align replacement clips to the original segment timings with zero global offset; shorten or pace the narration to fit rather than shifting the whole soundtrack.
