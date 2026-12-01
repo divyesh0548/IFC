@@ -11,7 +11,7 @@ const ROLES = {
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 250 * 1024 * 1024 },
+  limits: { fileSize: 200 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (/\.mp4$/i.test(file.originalname || '') && (!file.mimetype || file.mimetype === 'video/mp4' || file.mimetype === 'application/octet-stream')) {
       cb(null, true);
