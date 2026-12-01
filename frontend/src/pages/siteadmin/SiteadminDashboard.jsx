@@ -12,6 +12,7 @@ import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
 import LibraryBooksRoundedIcon from '@mui/icons-material/LibraryBooksRounded';
 import ManageAccountsRoundedIcon from '@mui/icons-material/ManageAccountsRounded';
 import QuestionAnswerRoundedIcon from '@mui/icons-material/QuestionAnswerRounded';
+import OndemandVideoRoundedIcon from '@mui/icons-material/OndemandVideoRounded';
 import ArrowOutwardRoundedIcon from '@mui/icons-material/ArrowOutwardRounded';
 import { apiUrl, API_BASE_URL } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
@@ -122,6 +123,13 @@ function Siteadmin_Dashboard() {
             description: 'Review issues and suggestions from users.',
             path: '/siteadmin/user-queries',
             icon: <QuestionAnswerRoundedIcon sx={{ fontSize: 38 }} />,
+        },
+        {
+            eyebrow: 'Support',
+            title: 'User Manual Videos',
+            description: 'Upload and manage role-specific user manual videos.',
+            path: '/siteadmin/user-manual-videos',
+            icon: <OndemandVideoRoundedIcon sx={{ fontSize: 38 }} />,
         },
     ]
     const chartAxisColor = theme.palette.text.secondary
