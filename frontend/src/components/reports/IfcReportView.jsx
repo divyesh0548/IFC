@@ -11,6 +11,7 @@ import Divider from '@mui/material/Divider'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import RacmExportOptions from './RacmExportOptions'
+import PptxReportExport from './PptxReportExport'
 import {
   DASHBOARD_PAGE_OUTER_SX,
   DASHBOARD_PAPER_SX,
@@ -114,6 +115,7 @@ function IfcReportView({
   error = '',
   onRefresh,
   exportEndpoint,
+  pptxTemplateUrl,
 }) {
   const theme = useTheme()
   const navigate = useNavigate()
@@ -187,6 +189,9 @@ function IfcReportView({
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            {pptxTemplateUrl ? (
+              <PptxReportExport templateUrl={pptxTemplateUrl} disabled={loading} />
+            ) : null}
             {exportEndpoint ? (
               <RacmExportOptions
                 endpoint={exportEndpoint}

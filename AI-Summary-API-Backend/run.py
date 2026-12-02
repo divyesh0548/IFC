@@ -8,6 +8,15 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+ENV_FILE = ROOT / ".env"
+if not ENV_FILE.is_file():
+    print(
+        f"ERROR: Required .env file was not found: {ENV_FILE}\n"
+        "Create the .env file from .env.example, configure the required settings, and start the service again.",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
 from app import create_app  # noqa: E402
 
 app = create_app()

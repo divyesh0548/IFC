@@ -45,7 +45,9 @@ export default function RiskAnalysisJobs({ refreshKey = 0, onCompleted, hideFail
   }, [refreshKey, onCompleted])
 
   if (error) return <Alert severity="warning" sx={{ my: 2 }}>{error}</Alert>
-  const visibleJobs = hideFailed ? jobs.filter((job) => job.status !== 'failed') : jobs
+  // Completed jobs are tracked for refresh callbacks, but their success notices
+  // should not be displayed anywhere in the website.
+  const visibleJobs = jobs.filter((job) => job.status !== 'completed' && (!hideFailed || job.status !== 'failed'))
   if (!visibleJobs.length) return null
   return (
     <Box sx={{ my: 2, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>

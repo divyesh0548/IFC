@@ -1832,6 +1832,7 @@ async function getControlFormById(req, res) {
         cf.*,
         ${controlFormsUtcOverridesSql('cf')},
         ${CONTROLS_REMINDER_SELECT_SQL},
+        NULLIF(TRIM(c.company_name), '') AS company_name,
         cum.unit_name,
         NULLIF(TRIM(owner.emp_name), '') AS control_owner_name,
         approver_map.approver_email_id AS approver_email_id,
@@ -1844,6 +1845,8 @@ async function getControlFormById(req, res) {
       LEFT JOIN company_unit_master cum
         ON cum.unit_id = cf.unit_id
        AND cum.company_identifier = cf.company_identifier
+      LEFT JOIN companies c
+        ON c.company_identifier = cf.company_identifier
       LEFT JOIN LATERAL (
         SELECT aa.approver_email_id
         FROM approver_assignments aa

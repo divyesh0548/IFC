@@ -185,7 +185,7 @@ function AuditorFormDetail() {
     setAuditLogRows([])
     try {
       const response = await fetch(
-        apiUrl(`/api/company-admin/racm-audit-logs/${encodeURIComponent(form_id)}`),
+        apiUrl(`${isCompanyAdminView ? '/api/company-admin' : '/api/auditor'}/racm-audit-logs/${encodeURIComponent(form_id)}`),
         { method: 'GET', credentials: 'include' }
       )
       const data = await response.json()
@@ -643,6 +643,15 @@ function AuditorFormDetail() {
                     alignItems: 'stretch',
                   }}
                 >
+                  <Box sx={topSummaryCardSx}>
+                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      Company
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.primary', fontWeight: 500, lineHeight: 1.6 }}>
+                      {formData?.company_name || formData?.company_identifier || '-'}
+                    </Typography>
+                    {formData?.company_name && <Typography variant="caption" color="text.secondary">{formData?.company_identifier || ''}</Typography>}
+                  </Box>
                   {isCompanyAdminView ? (
                     <Box sx={topSummaryCardSx}>
                       <Typography
@@ -774,6 +783,13 @@ function AuditorFormDetail() {
                       }}
                     >
                       Back
+                    </Button>
+                  </Box>
+                ) : null}
+                {!isCompanyAdminView ? (
+                  <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-start' }}>
+                    <Button variant="outlined" startIcon={<HistoryRoundedIcon />} onClick={handleOpenAuditLogs}>
+                      Audit Logs
                     </Button>
                   </Box>
                 ) : null}

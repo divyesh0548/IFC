@@ -9,6 +9,7 @@ function IfcReportPage({
   subtitle,
   backPath,
   exportEndpoint,
+  pptxTemplateUrl,
 }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -52,6 +53,7 @@ function IfcReportPage({
       error={error}
       onRefresh={fetchReport}
       exportEndpoint={exportEndpoint}
+      pptxTemplateUrl={pptxTemplateUrl}
     />
   )
 }

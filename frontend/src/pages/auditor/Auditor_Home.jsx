@@ -218,16 +218,18 @@ function AuditorHome() {
             <Typography sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
               <FactCheckRoundedIcon color="primary" /> Audit overview
             </Typography>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1.25 }}>
             {[
               ['Companies', stats?.total_companies],
               ['Process owners', stats?.total_users],
               ['RACMs', stats?.total_racms],
             ].map(([label, value]) => (
-              <Box key={label} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-                <Typography color="text.secondary">{label}</Typography>
-                <Typography sx={{ fontWeight: 800 }}>{value ?? 0}</Typography>
+              <Box key={label} sx={{ p: 1.5, borderRadius: 2, border: '1px solid', borderColor: 'divider', backgroundColor: alpha(theme.palette.background.paper, 0.9), display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase' }}>{label}</Typography>
+                <Typography variant="h5" sx={{ fontWeight: 800 }}>{value ?? 0}</Typography>
               </Box>
             ))}
+            </Box>
           </Paper>
         </Box>
         <HomeHelpSupport />

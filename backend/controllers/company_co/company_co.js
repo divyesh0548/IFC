@@ -7191,6 +7191,63 @@ async function getIfcReportExportUnits(req, res) {
   }
 }
 
+async function getIfcReportPptxData(req, res) {
+  try {
+    const companyIdentifier = String(req.user?.company_identifier || '').trim();
+    const financialYear = String(req.query.financial_year || '').trim();
+    if (!companyIdentifier) return res.status(403).json({ success: false, message: 'Company context is required' });
+    const yearsResult = await pool.query(`SELECT DISTINCT TRIM(financial_year) AS financial_year FROM control_forms WHERE company_identifier = $1 AND NULLIF(TRIM(financial_year), '') IS NOT NULL ORDER BY financial_year DESC`, [companyIdentifier]);
+    const financialYears = yearsResult.rows.map((row) => row.financial_year);
+    if (!financialYear) return res.json({ success: true, data: { financialYears } });
+    if (!financialYears.includes(financialYear)) return res.status(400).json({ success: false, message: 'Select a financial year available for this company' });
+
+    const [companyResult, totalsResult, processesResult] = await Promise.all([
+      pool.query('SELECT company_name FROM companies WHERE company_identifier = $1 LIMIT 1', [companyIdentifier]),
+      pool.query(`
+        SELECT COUNT(*)::int AS total_controls,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(status,''))) = 'approved')::int AS approved_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(status,''))) = 'rejected')::int AS rejected_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS effective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS deviation_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) IN ('not effective','failed'))::int AS ineffective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high')::int AS high_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium')::int AS medium_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low')::int AS low_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS high_effective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS high_deviation_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) IN ('not effective','failed'))::int AS high_ineffective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS medium_effective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS medium_deviation_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) IN ('not effective','failed'))::int AS medium_ineffective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS low_effective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS low_deviation_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) IN ('not effective','failed'))::int AS low_ineffective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) IN ('preventive','preventing'))::int AS preventive_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) = 'detective')::int AS detective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) LIKE '%corrective%')::int AS corrective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) IN ('automated','automative'))::int AS automated_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) = 'manual')::int AS manual_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) LIKE '%semi%')::int AS semi_automated_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(key_control,''))) = 'yes' OR regexp_replace(LOWER(TRIM(COALESCE(key_control,''))), '[^a-z0-9]+', '', 'g') IN ('keycontrol','keycontrols'))::int AS key_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(key_control,''))) = 'no' OR (' ' || regexp_replace(LOWER(TRIM(COALESCE(key_control,''))), '[^a-z0-9]+', ' ', 'g') || ' ') LIKE '% non %' OR LOWER(TRIM(COALESCE(key_control,''))) LIKE '%non key%' OR regexp_replace(LOWER(TRIM(COALESCE(key_control,''))), '[^a-z0-9]+', '', 'g') LIKE 'nonkey%')::int AS non_key_count
+        FROM control_forms WHERE company_identifier = $1 AND TRIM(COALESCE(financial_year,'')) = $2`, [companyIdentifier, financialYear]),
+      pool.query(`SELECT TRIM(business_process) AS business_process, COUNT(*)::int AS total_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS effective_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS deviation_count,
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) IN ('not effective','failed'))::int AS ineffective_count
+        FROM control_forms WHERE company_identifier = $1 AND TRIM(COALESCE(financial_year,'')) = $2
+          AND NULLIF(TRIM(business_process),'') IS NOT NULL
+        GROUP BY TRIM(business_process) ORDER BY total_count DESC, business_process ASC`, [companyIdentifier, financialYear]),
+    ]);
+    const totals = totalsResult.rows[0] || {};
+    const processes = processesResult.rows.map((row) => ({ ...row, total_count: Number(row.total_count || 0), effective_count: Number(row.effective_count || 0), deviation_count: Number(row.deviation_count || 0), ineffective_count: Number(row.ineffective_count || 0) }));
+    return res.json({ success: true, data: { financialYears, companyName: companyResult.rows[0]?.company_name || companyIdentifier, financialYear, totals: Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, Number(value || 0)])), processes } });
+  } catch (error) {
+    console.error('Coordinator PPTX report data error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load PPTX report data' });
+  }
+}
+
 module.exports = {
   getRiskAnalysisJobs,
   executeConciseRiskList,
@@ -7203,6 +7260,7 @@ module.exports = {
   getIfcReport,
   exportIfcReportRacms,
   getIfcReportExportUnits,
+  getIfcReportPptxData,
   getDashboardFilters,
   getDashboardSummary,
   getDashboardKeyControlStats,

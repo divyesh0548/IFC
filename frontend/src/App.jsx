@@ -265,7 +265,7 @@ function App() {
             >
               <Route index element={<Navigate to={ROLE_HOME_ROUTES.auditor} replace />} />
               <Route path="home" element={<AuditorHome />} />
-              <Route path="dashboard" element={<Auditor_dashboard />} />
+              <Route path="dashboard" element={<Navigate to={ROLE_HOME_ROUTES.auditor} replace />} />
               <Route path="companies" element={<Auditor_dashboard />} />
               <Route path="users" element={<Auditor_dashboard />} />
               <Route path="racms" element={<AuditorRacmDashboard />} />

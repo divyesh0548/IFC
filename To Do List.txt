@@ -6,3 +6,5 @@ Test the reminders after auto failure if not action taken after final reminder. 
 Check the view only user functionality.
 
 Check all user manual videos carefully.
+
+Chnage the color of graphs with SNT colors.

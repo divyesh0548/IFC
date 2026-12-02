@@ -1,5 +1,6 @@
 const { pool } = require('../../utils/db');
 const { attachControlFormDocuments } = require('../../utils/racm_documents');
+const { timestampUtcSql } = require('../../utils/sqlUtcTimestamps');
 const {
   controlFormsUtcOverridesSql,
   createdAtUtcSql,
@@ -241,9 +242,23 @@ async function getRacms(req, res) {
   }
 }
 
+async function getRacmAuditLogs(req, res) {
+  try {
+    const formId = String(req.params.form_id || '').trim();
+    const exists = await pool.query('SELECT 1 FROM control_forms WHERE form_id = $1 LIMIT 1', [formId]);
+    if (!exists.rowCount) return res.status(404).json({ success: false, message: 'RACM not found' });
+    const logs = await pool.query(`SELECT id, ${timestampUtcSql('timestamp')}, action, user_email_id, form_id, ref_data FROM audit_logs_racm WHERE form_id = $1 ORDER BY timestamp ASC NULLS LAST, id ASC`, [formId]);
+    return res.json({ success: true, data: logs.rows });
+  } catch (error) {
+    console.error('Auditor RACM audit logs error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load RACM audit logs' });
+  }
+}
+
 module.exports = {
   getHomeStats,
   getCompanies,
   getUsers,
   getRacms,
+  getRacmAuditLogs,
 };

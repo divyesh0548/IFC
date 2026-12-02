@@ -152,6 +152,13 @@ const columnPatterns = [
   },
   {
     keywordGroups: [
+      ['control', 'performer'],
+    ],
+    dbColumn: 'control_performer',
+    priority: 1,
+  },
+  {
+    keywordGroups: [
       ['control', 'owner'],
       ['process', 'owner'],
     ],
