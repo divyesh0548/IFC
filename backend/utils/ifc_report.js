@@ -99,7 +99,7 @@ function pairAssignmentSentDeltas(eventsByFormId) {
   return { deltasMs, formCount };
 }
 
-async function buildIfcReport({ companyIdentifier, units }) {
+async function buildIfcReport({ companyIdentifier, units, financialYear = null }) {
   const normalizedCompany = String(companyIdentifier || '').trim();
   const unitRows = Array.isArray(units) ? units : [];
   const unitIds = normalizeUnitIds(unitRows.map((row) => row.unit_id));
@@ -147,8 +147,9 @@ async function buildIfcReport({ companyIdentifier, units }) {
         FROM control_forms cf
         WHERE cf.company_identifier = $1
           AND NULLIF(TRIM(cf.unit_id), '') = ANY($2::text[])
+          AND ($3::text IS NULL OR TRIM(COALESCE(cf.financial_year, '')) = $3)
       `,
-      [normalizedCompany, unitIds]
+      [normalizedCompany, unitIds, financialYear || null]
     ),
     pool.query(
       `
@@ -194,9 +195,10 @@ async function buildIfcReport({ companyIdentifier, units }) {
         FROM control_forms cf
         WHERE cf.company_identifier = $1
           AND NULLIF(TRIM(cf.unit_id), '') = ANY($2::text[])
+          AND ($3::text IS NULL OR TRIM(COALESCE(cf.financial_year, '')) = $3)
         GROUP BY NULLIF(TRIM(cf.unit_id), '')
       `,
-      [normalizedCompany, unitIds]
+      [normalizedCompany, unitIds, financialYear || null]
     ),
     pool.query(
       `
@@ -209,11 +211,12 @@ async function buildIfcReport({ companyIdentifier, units }) {
           ON cf.form_id = al.form_id
         WHERE cf.company_identifier = $1
           AND NULLIF(TRIM(cf.unit_id), '') = ANY($2::text[])
-          AND al.action IN ($3, $4)
+          AND ($3::text IS NULL OR TRIM(COALESCE(cf.financial_year, '')) = $3)
+          AND al.action IN ($4, $5)
           AND al.form_id IS NOT NULL
         ORDER BY al.form_id ASC, al.timestamp ASC NULLS LAST, al.id ASC
       `,
-      [normalizedCompany, unitIds, ASSIGNMENT_ACTION, SENT_FOR_APPROVAL_ACTION]
+      [normalizedCompany, unitIds, financialYear || null, ASSIGNMENT_ACTION, SENT_FOR_APPROVAL_ACTION]
     ),
   ]);
 

@@ -184,12 +184,13 @@ function isDeficiencyResponseSubmitted(form) {
 /**
  * Returns a reason string when a RACM cannot be re-assigned, or '' when it can.
  * A coordinator may re-assign an already-active/assigned RACM (replacing the
- * current process owner), but not while it is locked by its approval lifecycle:
- * sent for approval, approved (Effective / Accepted Under Deviation), when a
- * deficiency response has been submitted for review, or when the process owner
- * has declared no further submission.
+ * current process owner), but not while a change request or approval lifecycle
+ * lock is active, or when the process owner has declared no further submission.
  */
 export function getRacmReassignmentBlockMessage(form) {
+  if (parseTruthyApiBoolean(form?.pending_changes ?? form?.pendingChanges)) {
+    return 'This RACM has a pending change request and cannot be re-assigned until it is reviewed.'
+  }
   const status = String(form?.status || '').trim().toLowerCase()
   if (status === 'sent for approval') {
     return 'This RACM is sent for approval and cannot be re-assigned.'

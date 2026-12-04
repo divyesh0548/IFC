@@ -885,6 +885,38 @@ async function generateDesignGapInsights(req, res) {
   }
 }
 
+async function enqueueDesignGapInsightsForImport({ companyIdentifier, coordinatorEmail, formIds }) {
+  let statusCode = 500;
+  let payload = null;
+  const response = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(body) {
+      payload = body;
+      return body;
+    },
+  };
+
+  await generateDesignGapInsights({
+    user: {
+      role: 'company_co',
+      company_identifier: companyIdentifier,
+      email_id: coordinatorEmail,
+    },
+    body: { form_ids: formIds, regenerate_existing: false },
+  }, response);
+
+  if (statusCode >= 400 || !payload?.success) {
+    throw Object.assign(new Error(payload?.message || 'Could not queue design-gap insights'), {
+      statusCode,
+      code: payload?.code,
+    });
+  }
+  return payload.data || null;
+}
+
 async function getDesignGapJob(req, res) {
   try {
     const coordinatorEmail = normalizeEmail(req.user?.email_id);
@@ -944,6 +976,7 @@ module.exports = {
   getDesignGapReportScope,
   getDesignGapReport,
   generateDesignGapInsights,
+  enqueueDesignGapInsightsForImport,
   getDesignGapJob,
   getActiveDesignGapJob,
 };

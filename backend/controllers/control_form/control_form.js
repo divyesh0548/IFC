@@ -1609,6 +1609,41 @@ async function bulkImportRows(req, res) {
       }
       await client.query('COMMIT');
 
+      const createdFormIds = createdAuditEvents
+        .map((event) => String(event.formId || '').trim())
+        .filter(Boolean);
+      let designGapJob = null;
+      let designGapWarning = null;
+      if (req.body.auto_generate_design_gap_insights === true && createdFormIds.length > 0) {
+        try {
+          const designGapController = require('../company_co/design_gap_insights');
+          designGapJob = await designGapController.enqueueDesignGapInsightsForImport({
+            companyIdentifier,
+            coordinatorEmail: coordinatorEmailId,
+            formIds: createdFormIds,
+          });
+        } catch (error) {
+          console.error('Could not queue automatic design-gap insights:', error.message);
+          designGapWarning = 'Controls were imported, but automatic design-gap insights could not be queued. Generate them from Design Gap Analysis.';
+        }
+      }
+
+      let keyManualInsightsJob = null;
+      let keyManualInsightsWarning = null;
+      if (req.body.auto_generate_key_manual_insights === true && createdFormIds.length > 0) {
+        try {
+          const companyCoController = require('../company_co/company_co');
+          keyManualInsightsJob = await companyCoController.enqueueKeyManualAiInsightsJob({
+            companyIdentifier,
+            coordinatorEmail: coordinatorEmailId,
+            formIds: createdFormIds,
+          });
+        } catch (error) {
+          console.error('Could not queue automatic Key + Manual insights:', error.message);
+          keyManualInsightsWarning = 'Controls were imported, but automatic Key + Manual insights could not be queued. Generate them from Key + Manual AI Insights.';
+        }
+      }
+
       return res.status(200).json({
         success: true,
         message: formatBulkImportSuccessMessage(insertedCount, {
@@ -1623,6 +1658,10 @@ async function bulkImportRows(req, res) {
           errorCount,
           riskAnalysisJob,
           riskAnalysisWarning,
+          designGapJob,
+          designGapWarning,
+          keyManualInsightsJob,
+          keyManualInsightsWarning,
           duplicateControlNumberSamples,
         },
       });

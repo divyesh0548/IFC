@@ -1,5 +1,13 @@
 import { BULK_IMPORT_AUTO, BULK_IMPORT_SKIP } from './racmBulkImportColumnMapping'
 
+function normalizeHeaderForComparison(header) {
+  return String(header || '')
+    .normalize('NFKC')
+    .replace(/[\r\n]+/g, ' ')
+    .toLowerCase()
+    .replace(/[\s\W_]+/g, '')
+}
+
 /**
  * Apply a saved mapping as an explicit choice for every current header.
  * Missing, skipped, or removed targets stay skipped; no keyword fallback.
@@ -25,17 +33,53 @@ export function softApplySavedColumnMapping({
   let appliedCount = 0
   let skippedTargetCount = 0
   let unmatchedHeaderCount = 0
+  const unmatchedHeaders = []
+  const fallbackHeaders = []
   const targetHeaders = new Map()
   const duplicateTargets = []
+  const currentHeaderCounts = new Map()
+  const savedHeadersByNormalized = new Map()
+
+  headerList.forEach((header) => {
+    const key = normalizeHeaderForComparison(header)
+    currentHeaderCounts.set(key, (currentHeaderCounts.get(key) || 0) + 1)
+  })
+  Object.entries(mapping).forEach(([savedHeader, target]) => {
+    const key = normalizeHeaderForComparison(savedHeader)
+    if (!key) return
+    const candidates = savedHeadersByNormalized.get(key) || []
+    candidates.push({ savedHeader, target })
+    savedHeadersByNormalized.set(key, candidates)
+  })
 
   for (const header of headerList) {
     overrides[header] = BULK_IMPORT_SKIP
-    if (!Object.prototype.hasOwnProperty.call(mapping, header)) {
+    let target
+    if (Object.prototype.hasOwnProperty.call(mapping, header)) {
+      target = mapping[header]
+    } else {
+      const normalizedHeader = normalizeHeaderForComparison(header)
+      const candidates = savedHeadersByNormalized.get(normalizedHeader) || []
+      if (candidates.length !== 1 || currentHeaderCounts.get(normalizedHeader) !== 1) {
+        unmatchedHeaderCount += 1
+        unmatchedHeaders.push(header)
+        fallbackHeaders.push(header)
+        continue
+      }
+      target = candidates[0].target
+    }
+    if (target === undefined) {
       unmatchedHeaderCount += 1
+      unmatchedHeaders.push(header)
+      fallbackHeaders.push(header)
       continue
     }
-    const target = mapping[header]
-    if (target == null || target === '' || target === BULK_IMPORT_AUTO) {
+    if (target === BULK_IMPORT_AUTO || target === '') {
+      fallbackHeaders.push(header)
+      appliedCount += 1
+      continue
+    }
+    if (target == null) {
       appliedCount += 1
       continue
     }
@@ -54,6 +98,7 @@ export function softApplySavedColumnMapping({
       appliedCount += 1
       continue
     }
+    fallbackHeaders.push(header)
     skippedTargetCount += 1
   }
 
@@ -63,6 +108,8 @@ export function softApplySavedColumnMapping({
     appliedCount,
     skippedTargetCount,
     unmatchedHeaderCount,
+    unmatchedHeaders,
+    fallbackHeaders,
   }
 }
 

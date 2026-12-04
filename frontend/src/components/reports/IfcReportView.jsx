@@ -1,5 +1,4 @@
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useTheme } from '@mui/material/styles'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -8,8 +7,11 @@ import Paper from '@mui/material/Paper'
 import Typography from '@mui/material/Typography'
 import Stack from '@mui/material/Stack'
 import Divider from '@mui/material/Divider'
+import FormControl from '@mui/material/FormControl'
+import InputLabel from '@mui/material/InputLabel'
+import Select from '@mui/material/Select'
+import MenuItem from '@mui/material/MenuItem'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
-import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import RacmExportOptions from './RacmExportOptions'
 import PptxReportExport from './PptxReportExport'
 import {
@@ -109,16 +111,19 @@ function Section({ title, description, children }) {
 function IfcReportView({
   title = 'IFC Report',
   subtitle = 'Live aggregates for conclusions, approval status, unit totals, and average process-owner response timing.',
-  backPath,
   data,
   loading = false,
   error = '',
   onRefresh,
   exportEndpoint,
   pptxTemplateUrl,
+  pptxDataEndpoint,
+  financialYearFilter = false,
+  selectedFinancialYear = '',
+  financialYears = [],
+  onFinancialYearChange,
 }) {
   const theme = useTheme()
-  const navigate = useNavigate()
   const report = data || EMPTY_REPORT
   const units = Array.isArray(report.units) ? report.units : []
   const timing = report.response_timing || EMPTY_REPORT.response_timing
@@ -190,7 +195,12 @@ function IfcReportView({
           </Box>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             {pptxTemplateUrl ? (
-              <PptxReportExport templateUrl={pptxTemplateUrl} disabled={loading} />
+              <PptxReportExport
+                templateUrl={pptxTemplateUrl}
+                dataEndpoint={pptxDataEndpoint}
+                financialYear={selectedFinancialYear}
+                disabled={loading}
+              />
             ) : null}
             {exportEndpoint ? (
               <RacmExportOptions
@@ -198,15 +208,18 @@ function IfcReportView({
                 unitsEndpoint={`${exportEndpoint}-units`}
               />
             ) : null}
-            {backPath ? (
-              <Button
-                variant="outlined"
-                startIcon={<ArrowBackRoundedIcon />}
-                onClick={() => navigate(backPath)}
-                disabled={loading}
-              >
-                Back
-              </Button>
+            {financialYearFilter ? (
+              <FormControl size="small" sx={{ minWidth: 150 }} disabled={loading || financialYears.length === 0}>
+                <InputLabel id="ifc-report-financial-year-label">Financial year</InputLabel>
+                <Select
+                  labelId="ifc-report-financial-year-label"
+                  value={selectedFinancialYear}
+                  label="Financial year"
+                  onChange={(event) => onFinancialYearChange?.(event.target.value)}
+                >
+                  {financialYears.map((year) => <MenuItem key={year} value={year}>{year}</MenuItem>)}
+                </Select>
+              </FormControl>
             ) : null}
             <Button
               variant="contained"

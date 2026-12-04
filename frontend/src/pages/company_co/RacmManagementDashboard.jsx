@@ -35,7 +35,6 @@ import dayjs from 'dayjs'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { apiUrl, API_BASE_URL } from '../../config/api'
-import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
 import { 
   DASHBOARD_PAGE_OUTER_SX,
   DASHBOARD_PAPER_SX,
@@ -107,6 +106,7 @@ function RacmManagementDashboard() {
   const [controlNumberInput, setControlNumberInput] = useState('')
   const [controlNumberFilter, setControlNumberFilter] = useState('')
   const [conclusionOptions, setConclusionOptions] = useState([])
+  const [availableBusinessProcesses, setAvailableBusinessProcesses] = useState([])
   const [coordinatorUnits, setCoordinatorUnits] = useState([])
   const [financialYearOptions, setFinancialYearOptions] = useState([])
   const [loading, setLoading] = useState(true)
@@ -155,8 +155,6 @@ function RacmManagementDashboard() {
   const [pendingChangeRequestAlertDismissed, setPendingChangeRequestAlertDismissed] = useState(false)
   const [pendingChangeRequestDialogOpen, setPendingChangeRequestDialogOpen] = useState(false)
   const userRoleChecksRef = useRef({})
-  const { businessProcessOptions } = useBusinessProcesses()
-
   useSyncGlobalLoading(loading)
   useSyncGlobalLoading(bulkUpdating)
   useSyncGlobalLoading(setDueDateSubmitting)
@@ -269,15 +267,22 @@ function RacmManagementDashboard() {
     )]
   }
 
+  const extractUniqueBusinessProcesses = (rows) => [...new Set(
+    (rows || [])
+      .map((form) => String(form?.business_process || '').trim())
+      .filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b))
+
   const loadFinancialYearOptions = async (companyId) => {
     const storageKey = getFinancialYearStorageKey(companyId)
+    let hasCachedFinancialYears = false
     try {
       const cached = localStorage.getItem(storageKey)
       if (cached) {
         const parsed = JSON.parse(cached)
         if (Array.isArray(parsed) && parsed.length > 0) {
           setFinancialYearOptions(parsed)
-          return
+          hasCachedFinancialYears = true
         }
       }
     } catch (error) {
@@ -293,8 +298,15 @@ function RacmManagementDashboard() {
       const data = await response.json()
       if (response.ok && data.success) {
         const years = extractUniqueFinancialYears(data.data)
-        setFinancialYearOptions(years)
-        localStorage.setItem(storageKey, JSON.stringify(years))
+        if (!hasCachedFinancialYears) {
+          setFinancialYearOptions(years)
+          localStorage.setItem(storageKey, JSON.stringify(years))
+        }
+        const businessProcesses = extractUniqueBusinessProcesses(data.data)
+        setAvailableBusinessProcesses(businessProcesses)
+        setFilterBusinessProcess((current) => (
+          current === 'all' || businessProcesses.includes(current) ? current : 'all'
+        ))
       }
     } catch (error) {
       console.error('Error bootstrapping financial year options:', error)
@@ -1855,7 +1867,7 @@ function RacmManagementDashboard() {
                   }}
                 >
                   <MenuItem value="all">All</MenuItem>
-                  {businessProcessOptions.map((option) => (
+                  {availableBusinessProcesses.map((option) => (
                     <MenuItem key={option} value={option}>
                       {option}
                     </MenuItem>

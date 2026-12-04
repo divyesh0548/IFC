@@ -1559,7 +1559,7 @@ async function getIfcReport(req, res) {
   if (!companyIdentifier) {
     return res.status(200).json({
       success: true,
-      data: emptyIfcReportPayload([]),
+      data: { ...emptyIfcReportPayload([]), financialYears: [], financialYear: '' },
     });
   }
 
@@ -1577,10 +1577,20 @@ async function getIfcReport(req, res) {
       [companyIdentifier]
     );
 
-    const data = await buildIfcReport({
-      companyIdentifier,
-      units: unitsResult.rows,
-    });
+    const unitIds = unitsResult.rows.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean);
+    const yearsResult = unitIds.length
+      ? await pool.query(`SELECT DISTINCT TRIM(financial_year) AS financial_year FROM control_forms WHERE company_identifier = $1 AND unit_id = ANY($2::text[]) AND NULLIF(TRIM(financial_year), '') IS NOT NULL ORDER BY financial_year DESC`, [companyIdentifier, unitIds])
+      : { rows: [] };
+    const financialYears = yearsResult.rows.map((row) => row.financial_year);
+    const requestedYear = String(req.query.financial_year || '').trim();
+    if (requestedYear && !financialYears.includes(requestedYear)) {
+      return res.status(400).json({ success: false, message: 'Select a financial year available for this company' });
+    }
+    const financialYear = requestedYear || financialYears[0] || '';
+    const report = financialYear
+      ? await buildIfcReport({ companyIdentifier, units: unitsResult.rows, financialYear })
+      : emptyIfcReportPayload(unitsResult.rows);
+    const data = { ...report, financialYears, financialYear };
 
     return res.status(200).json({ success: true, data });
   } catch (error) {

@@ -63,6 +63,21 @@ function getAssignmentActivationPayload(form) {
   return { active: '1' }
 }
 
+async function mapWithConcurrency(items, worker, concurrency = 8) {
+  const results = new Array(items.length)
+  let nextIndex = 0
+  const workerCount = Math.min(Math.max(1, concurrency), items.length)
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = nextIndex
+      nextIndex += 1
+      if (index >= items.length) return
+      results[index] = await worker(items[index], index)
+    }
+  }))
+  return results
+}
+
 function canCoordinatorSelfAssignRacm(form) {
   if (!form) return false
   if (isCoordinatorAssignedRacm(form)) return false
@@ -166,8 +181,21 @@ function RacmAssignment() {
     if (!normalizedFormId) return
     window.open(`/company-co/form/${encodeURIComponent(normalizedFormId)}`, '_blank', 'noopener,noreferrer')
   }
-  const showLockedRacmSelectionToast = () => {
-    toast.error('This RACM cannot be re-assigned (sent for approval, approved, or no-further-submission declared).', {
+  const showLockedRacmSelectionToast = (formOrForms) => {
+    const blockedForms = Array.isArray(formOrForms)
+      ? formOrForms
+      : formOrForms
+        ? [formOrForms]
+        : []
+    const messages = [...new Set(
+      blockedForms
+        .map((form) => getRacmReassignmentBlockMessage(form))
+        .filter(Boolean)
+    )]
+    const message = messages.length
+      ? messages.join(' ')
+      : 'This RACM cannot be re-assigned in its current status.'
+    toast.error(message, {
       id: ACTIVE_RACM_SELECTION_TOAST_ID,
     })
   }
@@ -515,7 +543,7 @@ function RacmAssignment() {
       ? isApproverBulkAssignableRacm(targetForm)
       : isBulkAssignableProcessOwnerForm(targetForm)
     if (!isTargetSelectable) {
-      showLockedRacmSelectionToast()
+      showLockedRacmSelectionToast(targetForm)
       return
     }
 
@@ -556,11 +584,13 @@ function RacmAssignment() {
       return
     }
 
-    const hasIneligibleForm = isApproverMode
-      ? tableForms.some((form) => !isApproverBulkAssignableRacm(form))
-      : tableForms.some((form) => !isBulkAssignableProcessOwnerForm(form))
-    if (hasIneligibleForm) {
-      showLockedRacmSelectionToast()
+    const ineligibleForms = tableForms.filter((form) => (
+      isApproverMode
+        ? !isApproverBulkAssignableRacm(form)
+        : !isBulkAssignableProcessOwnerForm(form)
+    ))
+    if (ineligibleForms.length > 0) {
+      showLockedRacmSelectionToast(ineligibleForms)
     }
 
     if (selectableTableForms.length === 0) {
@@ -840,23 +870,18 @@ function RacmAssignment() {
 
     setUpdatingAssignment(true)
     try {
-      let successCount = 0
-      const failedMessages = []
-
-      for (const form of eligible) {
+      const assignmentResults = await mapWithConcurrency(eligible, async (form) => {
         try {
           const { response, data } = await selfAssignSingleForm(form)
-          if (response.ok && data.success) {
-            successCount += 1
-          } else {
-            failedMessages.push(
-              `${form.control_number || form.form_id}: ${data.message || 'Failed'}`
-            )
-          }
+          return response.ok && data.success
+            ? { success: true }
+            : { success: false, message: `${form.control_number || form.form_id}: ${data.message || 'Failed'}` }
         } catch (error) {
-          failedMessages.push(`${form.control_number || form.form_id}: request failed`)
+          return { success: false, message: `${form.control_number || form.form_id}: request failed` }
         }
-      }
+      })
+      const successCount = assignmentResults.filter((result) => result.success).length
+      const failedMessages = assignmentResults.filter((result) => !result.success).map((result) => result.message)
 
       if (successCount > 0) {
         applySelfAssignLocalState(eligible.map((form) => form.form_id))
@@ -1011,7 +1036,7 @@ function RacmAssignment() {
           failCount = targetFormIds.length
         }
       } else {
-        for (const formId of targetFormIds) {
+        const assignmentResults = await mapWithConcurrency(targetFormIds, async (formId) => {
           try {
             const form = forms.find((row) => String(row.form_id || '').trim() === String(formId || '').trim())
             const isTransferFromSelfAssign = isCoordinatorAssignedRacm(form)
@@ -1038,16 +1063,14 @@ function RacmAssignment() {
             )
 
             const data = await response.json()
-            if (response.ok && data.success) {
-              successCount += 1
-            } else {
-              failCount += 1
-            }
+            return { success: Boolean(response.ok && data.success) }
           } catch (error) {
             console.error(`Error updating bulk assignment for form ${formId}:`, error)
-            failCount += 1
+            return { success: false }
           }
-        }
+        })
+        successCount = assignmentResults.filter((result) => result.success).length
+        failCount = assignmentResults.length - successCount
       }
 
       handleCloseBulkAssignmentDialog()
