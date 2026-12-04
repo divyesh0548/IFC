@@ -1,4 +1,4 @@
-const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, DeleteObjectsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 require('dotenv').config();
 
@@ -188,6 +188,39 @@ async function deleteFileFromS3(s3Key) {
   }
 }
 
+/** Delete many S3 objects using the S3 batch API (up to 1,000 keys per request). */
+async function deleteFilesFromS3(s3Keys) {
+  const keys = [...new Set(
+    (Array.isArray(s3Keys) ? s3Keys : [s3Keys])
+      .map((key) => String(key || '').trim())
+      .filter(Boolean)
+  )];
+  if (keys.length === 0) return { requestedCount: 0, deletedCount: 0, errors: [] };
+  if (!AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY) {
+    throw new Error('AWS credentials are not configured. Please set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in your .env file.');
+  }
+
+  let deletedCount = 0;
+  const errors = [];
+  for (let offset = 0; offset < keys.length; offset += 1000) {
+    const batch = keys.slice(offset, offset + 1000);
+    const result = await s3Client.send(new DeleteObjectsCommand({
+      Bucket: BUCKET_NAME,
+      Delete: {
+        Objects: batch.map((Key) => ({ Key })),
+        Quiet: false,
+      },
+    }));
+    const batchErrors = Array.isArray(result.Errors) ? result.Errors : [];
+    errors.push(...batchErrors);
+    deletedCount += Array.isArray(result.Deleted)
+      ? result.Deleted.length
+      : Math.max(0, batch.length - batchErrors.length);
+  }
+
+  return { requestedCount: keys.length, deletedCount, errors };
+}
+
 /**
  * Get a presigned URL for downloading a file (optional, for direct downloads)
  * @param {string} s3Key - The S3 key (full path) of the file
@@ -215,6 +248,7 @@ module.exports = {
   uploadFileToS3,
   downloadFileFromS3,
   deleteFileFromS3,
+  deleteFilesFromS3,
   getPresignedUrl,
   BUCKET_NAME,
 };

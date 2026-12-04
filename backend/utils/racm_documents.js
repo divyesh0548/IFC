@@ -266,6 +266,85 @@ async function collectRacmS3DocumentKeys(prisma, formIds) {
   ]);
 }
 
+async function collectRacmS3DocumentsByFormIds(prisma, formIds) {
+  const ids = Array.from(
+    new Set(
+      (Array.isArray(formIds) ? formIds : [formIds])
+        .map((id) => (id == null ? '' : String(id).trim()))
+        .filter(Boolean)
+    )
+  );
+  const byFormId = new Map(ids.map((id) => [id, {
+    keys: new Set(),
+    sampleDocRows: 0,
+    userUploadedRows: 0,
+  }]));
+  if (ids.length === 0) return { byFormId, keys: [], keyToFormIds: new Map() };
+
+  const [sampleDocs, userDocs, deficiencyAttachments] = await Promise.all([
+    prisma.sampleDoc.findMany({
+      where: { formId: { in: ids } },
+      select: { formId: true, sampleDoc: true },
+    }),
+    prisma.racmDoc.findMany({
+      where: { formId: { in: ids } },
+      select: { formId: true, docUploadedByUser: true },
+    }),
+    prisma.deficiencyResponseAttachment.findMany({
+      where: {
+        submission: {
+          deficiencyResponse: {
+            formId: { in: ids },
+          },
+        },
+      },
+      select: {
+        fileUrl: true,
+        submission: {
+          select: {
+            deficiencyResponse: {
+              select: { formId: true },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+
+  const addKey = (formId, rawKey) => {
+    const id = String(formId || '').trim();
+    const key = normalizeS3DocumentKey(rawKey);
+    if (!id || !key || !byFormId.has(id)) return;
+    byFormId.get(id).keys.add(key);
+  };
+  for (const doc of sampleDocs) {
+    const id = String(doc.formId || '').trim();
+    if (byFormId.has(id)) byFormId.get(id).sampleDocRows += 1;
+    addKey(id, doc.sampleDoc);
+  }
+  for (const doc of userDocs) {
+    const id = String(doc.formId || '').trim();
+    if (byFormId.has(id)) byFormId.get(id).userUploadedRows += 1;
+    addKey(id, doc.docUploadedByUser);
+  }
+  for (const attachment of deficiencyAttachments) {
+    addKey(attachment.submission?.deficiencyResponse?.formId, attachment.fileUrl);
+  }
+
+  const keyToFormIds = new Map();
+  for (const [formId, details] of byFormId.entries()) {
+    for (const key of details.keys) {
+      if (!keyToFormIds.has(key)) keyToFormIds.set(key, new Set());
+      keyToFormIds.get(key).add(formId);
+    }
+  }
+  return {
+    byFormId,
+    keys: [...keyToFormIds.keys()],
+    keyToFormIds,
+  };
+}
+
 module.exports = {
   attachControlFormDocuments,
   buildDeficiencyResponseS3FolderPath,
@@ -274,6 +353,7 @@ module.exports = {
   buildSampleDocumentS3FolderPath,
   buildUserDocumentS3FolderPath,
   collectRacmS3DocumentKeys,
+  collectRacmS3DocumentsByFormIds,
   formatDeficiencyResponseFolderName,
   getControlFormDocumentRows,
   getControlFormUserDocumentContext,

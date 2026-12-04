@@ -5,12 +5,16 @@ const ACTIVE_STATUSES = ['queued', 'generating_concise', 'generating_missing'];
 const MAX_ATTEMPTS = 3;
 
 // Called inside the import transaction, so a rolled-back import cannot leave a job.
-async function enqueueRiskAnalysis(client, { companyIdentifier, unitId, businessProcess, coordinatorEmail }) {
+async function enqueueRiskAnalysis(client, { companyIdentifier, unitId, businessProcess, coordinatorEmail, formIds = [] }) {
   const id = randomUUID();
+  const payload = {
+    // These are the controls inserted by this import; duplicate/skipped rows are excluded.
+    form_ids: [...new Set((formIds || []).map((formId) => String(formId || '').trim()).filter(Boolean))],
+  };
   await client.query(`
-    INSERT INTO risk_analysis_jobs (id, company_identifier, unit_id, business_process, requested_by_email)
-    VALUES ($1, $2, $3, $4, $5)
-  `, [id, companyIdentifier, unitId, String(businessProcess).trim(), coordinatorEmail]);
+    INSERT INTO risk_analysis_jobs (id, company_identifier, unit_id, business_process, requested_by_email, payload)
+    VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+  `, [id, companyIdentifier, unitId, String(businessProcess).trim(), coordinatorEmail, JSON.stringify(payload)]);
   return { id, status: 'queued', unit_id: unitId, business_process: String(businessProcess).trim() };
 }
 
@@ -44,6 +48,8 @@ function createRiskAnalysisWorker({ pool, executeConcise, executeMissing, logger
       await client.query(`UPDATE risk_analysis_jobs SET status = 'generating_concise',
         attempts = attempts + 1, error_message = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, [job.id]);
       try {
+        // Keep the existing process-wide risk analysis behavior. The payload
+        // records the imported control IDs for traceability.
         const args = [job.company_identifier, job.requested_by_email, job.unit_id, job.business_process];
         const concise = await executeConcise(...args);
         if (concise.data?.dry_run) throw new Error('AI dry-run mode is enabled. Disable it and generate risks from Risk Analysis.');

@@ -9,12 +9,7 @@ Check all user manual videos carefully.
 
 Chnage the color of graphs with SNT colors.
 
-Ask Sapan sir, whether to generate all AI insights upon RACM upload?
-
 Whether to include AI insights into reports? Because they are too long and not suitable for reports.
 
-Optimize the bulk assignment operation. It is taking too much time.
 
-
-
-Approver Management page load issue : Uncaught TypeError: Failed to fetch dynamically imported module: http://localhost/assets/CompanyAdminApproverManagement-B5LVq1E2.js
+Provide excel export option in approver account too.

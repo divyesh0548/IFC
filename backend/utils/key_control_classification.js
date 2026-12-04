@@ -32,6 +32,7 @@ function classifyKeyControlValue(value) {
 
   if (
     normalized === 'yes' ||
+    normalizedToken === 'key' ||
     normalizedToken === 'keycontrol' ||
     normalizedToken === 'keycontrols'
   ) {

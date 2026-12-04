@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router-dom'
 import { useTheme } from '@mui/material/styles'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -76,11 +76,9 @@ function getFileName(filePath) {
 
 function AuditorFormDetail() {
   const theme = useTheme()
-  const navigate = useNavigate()
   const location = useLocation()
   const { form_id } = useParams()
   const isCompanyAdminView = location.pathname.startsWith('/company_admin')
-  const backPath = isCompanyAdminView ? '/company_admin/racms' : '/auditor/racms'
   const [formData, setFormData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -178,7 +176,6 @@ function AuditorFormDetail() {
   }, [form_id, isCompanyAdminView])
 
   const handleOpenAuditLogs = async () => {
-    if (!isCompanyAdminView) return
     setAuditLogOpen(true)
     setAuditLogLoading(true)
     setAuditLogError(null)
@@ -481,27 +478,47 @@ function AuditorFormDetail() {
                 >
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
                     {!isCompanyAdminView ? (
-                      <Button
-                        variant="contained"
-                        color="primary"
-                        size="medium"
-                        startIcon={<HistoryRoundedIcon sx={{ fontSize: '1.2rem !important' }} />}
-                        onClick={() => navigate(backPath)}
-                        disableElevation
-                        sx={{
-                          textTransform: 'none',
-                          fontWeight: 700,
-                          letterSpacing: '0.02em',
-                          borderRadius: 2,
-                          px: 1.5,
-                          py: 0.875,
-                          minHeight: 40,
-                          boxShadow: 'none',
-                          '&:hover': { boxShadow: 'none' },
-                        }}
-                      >
-                        Back to RACMs
-                      </Button>
+                      <>
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          startIcon={<DownloadRoundedIcon />}
+                          onClick={() => setSampleDocsDialogOpen(true)}
+                          sx={{ textTransform: 'none', fontWeight: 600, minHeight: 36 }}
+                        >
+                          Sample Documents ({sampleDocCount})
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          startIcon={<DownloadRoundedIcon />}
+                          onClick={() => setUserDocsDialogOpen(true)}
+                          sx={{ textTransform: 'none', fontWeight: 600, minHeight: 36 }}
+                        >
+                          User Documents ({userDocCount})
+                        </Button>
+                        <Button
+                          variant="contained"
+                          color="primary"
+                          size="medium"
+                          startIcon={<HistoryRoundedIcon sx={{ fontSize: '1.2rem !important' }} />}
+                          onClick={handleOpenAuditLogs}
+                          disableElevation
+                          sx={{
+                            textTransform: 'none',
+                            fontWeight: 700,
+                            letterSpacing: '0.02em',
+                            borderRadius: 2,
+                            px: 1.5,
+                            py: 0.875,
+                            minHeight: 40,
+                            boxShadow: 'none',
+                            '&:hover': { boxShadow: 'none' },
+                          }}
+                        >
+                          Audit logs
+                        </Button>
+                      </>
                     ) : null}
                     {isCompanyAdminView ? (
                       <>
@@ -597,9 +614,9 @@ function AuditorFormDetail() {
                 >
                   {[
                     { label: 'Control Status', value: isActive ? 'Active' : 'Inactive', color: isActive ? '#10b981' : '#ef4444' },
-                    { label: 'Business Process', value: formData?.business_process || '-' },
-                    { label: 'Financial Year', value: formData?.financial_year || '-' },
+                    { label: 'Business Process / Financial Year', value: `BP: ${formData?.business_process || '-'}\nFY: ${formData?.financial_year || '-'}` },
                     { label: 'Approval Status', value: formatStatus(formData?.status), color: formData?.status === 'Approved' ? '#10b981' : formData?.status === 'Rejected' ? '#ef4444' : undefined },
+                    { label: 'Company', value: formData?.company_name || formData?.company_identifier || '-' },
                   ].map((item) => (
                     <Box
                       key={item.label}
@@ -627,6 +644,7 @@ function AuditorFormDetail() {
                           fontWeight: 500,
                           fontSize: '0.9375rem',
                           lineHeight: 1.5,
+                          whiteSpace: 'pre-line',
                         }}
                       >
                         {item.value}
@@ -643,15 +661,6 @@ function AuditorFormDetail() {
                     alignItems: 'stretch',
                   }}
                 >
-                  <Box sx={topSummaryCardSx}>
-                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                      Company
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: 'text.primary', fontWeight: 500, lineHeight: 1.6 }}>
-                      {formData?.company_name || formData?.company_identifier || '-'}
-                    </Typography>
-                    {formData?.company_name && <Typography variant="caption" color="text.secondary">{formData?.company_identifier || ''}</Typography>}
-                  </Box>
                   {isCompanyAdminView ? (
                     <Box sx={topSummaryCardSx}>
                       <Typography
@@ -725,74 +734,6 @@ function AuditorFormDetail() {
                   </Box>
                 </Box>
 
-                {!isCompanyAdminView ? (
-                  <Box
-                    sx={{
-                      mt: 2,
-                      pt: 3,
-                      borderTop: '2px solid',
-                      borderColor: 'divider',
-                      display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' },
-                      gap: 2,
-                    }}
-                  >
-                    <Button
-                      onClick={() => setSampleDocsDialogOpen(true)}
-                      fullWidth
-                      variant="outlined"
-                      startIcon={<DownloadRoundedIcon />}
-                      sx={{
-                        py: 1.5,
-                        fontWeight: 600,
-                        textTransform: 'none',
-                        fontSize: '0.9375rem',
-                        borderRadius: 2,
-                      }}
-                    >
-                      Sample Documents ({sampleDocCount})
-                    </Button>
-
-                    <Button
-                      onClick={() => setUserDocsDialogOpen(true)}
-                      fullWidth
-                      variant="outlined"
-                      startIcon={<DownloadRoundedIcon />}
-                      sx={{
-                        py: 1.5,
-                        fontWeight: 600,
-                        textTransform: 'none',
-                        fontSize: '0.9375rem',
-                        borderRadius: 2,
-                      }}
-                    >
-                      User Documents ({userDocCount})
-                    </Button>
-
-                    <Button
-                      onClick={() => navigate(backPath)}
-                      fullWidth
-                      variant="contained"
-                      color="secondary"
-                      sx={{
-                        py: 1.5,
-                        fontWeight: 600,
-                        textTransform: 'none',
-                        fontSize: '0.9375rem',
-                        borderRadius: 2,
-                      }}
-                    >
-                      Back
-                    </Button>
-                  </Box>
-                ) : null}
-                {!isCompanyAdminView ? (
-                  <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-start' }}>
-                    <Button variant="outlined" startIcon={<HistoryRoundedIcon />} onClick={handleOpenAuditLogs}>
-                      Audit Logs
-                    </Button>
-                  </Box>
-                ) : null}
               </Box>
             </CardContent>
           </Card>
@@ -1138,150 +1079,83 @@ function AuditorFormDetail() {
             </Card>
           )}
 
-          <Card
-            sx={{
-              borderRadius: 3,
-              boxShadow: theme.palette.mode === 'dark'
-                ? '0 4px 20px rgba(0, 0, 0, 0.3)'
-                : '0 2px 12px rgba(0, 0, 0, 0.08)',
-              border: '1px solid',
-              borderColor: theme.palette.mode === 'dark'
-                ? 'rgba(255, 255, 255, 0.12)'
-                : 'rgba(0, 0, 0, 0.08)',
-              overflow: 'hidden',
-            }}
-          >
-            <CardContent sx={{ p: 4 }}>
-              <Typography
-                variant="h6"
-                component="h3"
-                sx={{
-                  fontWeight: 700,
-                  mb: 3,
-                  color: 'text.primary',
-                  fontSize: '1.25rem',
-                  pb: 2,
-                  borderBottom: '2px solid',
-                  borderColor: 'divider',
-                }}
-              >
-                {DOCUMENTS_APPROVAL_SECTION_TITLE}
-              </Typography>
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' },
-                  gap: 3,
-                  mt: 2,
-                }}
-              >
-                <Box
-                  component={sampleDocCount > 0 ? 'button' : 'div'}
-                  type={sampleDocCount > 0 ? 'button' : undefined}
-                  onClick={sampleDocCount > 0 ? () => setSampleDocsDialogOpen(true) : undefined}
+          {(showRemarksByUser || showReasonByApprover) ? (
+            <Card
+              sx={{
+                borderRadius: 3,
+                boxShadow: theme.palette.mode === 'dark'
+                  ? '0 4px 20px rgba(0, 0, 0, 0.3)'
+                  : '0 2px 12px rgba(0, 0, 0, 0.08)',
+                border: '1px solid',
+                borderColor: theme.palette.mode === 'dark'
+                  ? 'rgba(255, 255, 255, 0.12)'
+                  : 'rgba(0, 0, 0, 0.08)',
+                overflow: 'hidden',
+              }}
+            >
+              <CardContent sx={{ p: 4 }}>
+                <Typography
+                  variant="h6"
+                  component="h3"
                   sx={{
-                    p: 2.5,
-                    borderRadius: 2,
-                    backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-                    border: '1px solid',
-                    borderColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-                    width: '100%',
-                    textAlign: 'left',
-                    backgroundImage: 'none',
-                    cursor: sampleDocCount > 0 ? 'pointer' : 'default',
-                    font: 'inherit',
+                    fontWeight: 700,
+                    mb: 3,
+                    color: 'text.primary',
+                    fontSize: '1.25rem',
+                    pb: 2,
+                    borderBottom: '2px solid',
+                    borderColor: 'divider',
                   }}
                 >
-                  <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, textTransform: 'uppercase', mb: 1.5 }}>
-                    Sample Documents
-                  </Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 600, color: sampleDocCount > 0 ? 'text.primary' : 'text.disabled' }}>
-                    {sampleDocCount > 0 ? `${sampleDocCount} file(s)` : 'No sample documents'}
-                  </Typography>
-                </Box>
-                <Box
-                  component={userDocCount > 0 ? 'button' : 'div'}
-                  type={userDocCount > 0 ? 'button' : undefined}
-                  onClick={userDocCount > 0 ? () => setUserDocsDialogOpen(true) : undefined}
-                  sx={{
-                    p: 2.5,
-                    borderRadius: 2,
-                    backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-                    border: '1px solid',
-                    borderColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-                    width: '100%',
-                    textAlign: 'left',
-                    backgroundImage: 'none',
-                    cursor: userDocCount > 0 ? 'pointer' : 'default',
-                    font: 'inherit',
-                  }}
-                >
-                  <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, textTransform: 'uppercase', mb: 1.5 }}>
-                    User Documents
-                  </Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 600, color: userDocCount > 0 ? 'text.primary' : 'text.disabled' }}>
-                    {userDocCount > 0 ? `${userDocCount} file(s)` : 'No user documents'}
-                  </Typography>
-                </Box>
-                {(showRemarksByUser || showReasonByApprover) ? (
-                  <Box sx={DOCUMENTS_APPROVAL_REMARKS_ROW_SX}>
-                    {showRemarksByUser ? (
-                      <Box
-                        sx={{
-                          p: 2.5,
-                          borderRadius: 2,
-                          backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-                          border: '1px solid',
-                          borderColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-                        }}
+                  {DOCUMENTS_APPROVAL_SECTION_TITLE}
+                </Typography>
+                <Box sx={DOCUMENTS_APPROVAL_REMARKS_ROW_SX}>
+                  {showRemarksByUser ? (
+                    <Box
+                      sx={{
+                        p: 2.5,
+                        borderRadius: 2,
+                        backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+                        border: '1px solid',
+                        borderColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
+                      }}
+                    >
+                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, textTransform: 'uppercase', mb: 1.5 }}>
+                        {fieldLabels.remarks_by_user}
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{ color: 'text.secondary', wordBreak: 'break-word', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}
                       >
-                        <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, textTransform: 'uppercase', mb: 1.5 }}>
-                          {fieldLabels.remarks_by_user}
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            color: 'text.secondary',
-                            wordBreak: 'break-word',
-                            lineHeight: 1.6,
-                            whiteSpace: 'pre-wrap',
-                          }}
-                        >
-                          {String(formData.remarks_by_user)}
-                        </Typography>
-                      </Box>
-                    ) : null}
-                    {showReasonByApprover ? (
-                      <Box
-                        sx={{
-                          p: 2.5,
-                          borderRadius: 2,
-                          backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-                          border: '1px solid',
-                          borderColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-                        }}
+                        {String(formData.remarks_by_user)}
+                      </Typography>
+                    </Box>
+                  ) : null}
+                  {showReasonByApprover ? (
+                    <Box
+                      sx={{
+                        p: 2.5,
+                        borderRadius: 2,
+                        backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+                        border: '1px solid',
+                        borderColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
+                      }}
+                    >
+                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, textTransform: 'uppercase', mb: 1.5 }}>
+                        {fieldLabels.reason_by_approver}
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{ color: 'text.secondary', wordBreak: 'break-word', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}
                       >
-                        <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, textTransform: 'uppercase', mb: 1.5 }}>
-                          {fieldLabels.reason_by_approver}
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            color: 'text.secondary',
-                            wordBreak: 'break-word',
-                            lineHeight: 1.6,
-                            whiteSpace: 'pre-wrap',
-                          }}
-                        >
-                          {String(formData.reason_by_approver)}
-                        </Typography>
-                      </Box>
-                    ) : null}
-                  </Box>
-                ) : null}
-              </Box>
-            </CardContent>
-          </Card>
+                        {String(formData.reason_by_approver)}
+                      </Typography>
+                    </Box>
+                  ) : null}
+                </Box>
+              </CardContent>
+            </Card>
+          ) : null}
         </Box>
 
         {deficiencyHistorySubmissions.length > 0 ? (
@@ -1760,15 +1634,15 @@ function AuditorFormDetail() {
         </DialogActions>
       </Dialog>
 
+      <RacmAuditLogsDialog
+        open={auditLogOpen}
+        onClose={() => setAuditLogOpen(false)}
+        loading={auditLogLoading}
+        error={auditLogError}
+        rows={auditLogRows}
+      />
       {isCompanyAdminView ? (
         <>
-          <RacmAuditLogsDialog
-            open={auditLogOpen}
-            onClose={() => setAuditLogOpen(false)}
-            loading={auditLogLoading}
-            error={auditLogError}
-            rows={auditLogRows}
-          />
           <Dialog
             open={rejectionHistoryOpen}
             onClose={() => setRejectionHistoryOpen(false)}

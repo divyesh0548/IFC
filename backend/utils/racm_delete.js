@@ -110,6 +110,73 @@ async function deleteAllFormScopedRows(tx, formId) {
   await tx.$executeRaw`DELETE FROM control_forms WHERE form_id = ${id}`;
 }
 
+/** Delete form-scoped data for many RACMs with one statement per table. */
+async function deleteAllFormScopedRowsForMany(tx, formIds) {
+  const ids = [...new Set(
+    (Array.isArray(formIds) ? formIds : [formIds])
+      .map((id) => String(id || '').trim())
+      .filter(Boolean)
+  )];
+  if (ids.length === 0) return {};
+
+  const deleteForForms = (table, column = 'form_id') =>
+    tx.$executeRawUnsafe(`DELETE FROM ${table} WHERE ${column} = ANY($1::text[])`, ids);
+
+  const counts = {};
+  counts.deficiency_attachments = await tx.$executeRawUnsafe(`
+    DELETE FROM deficiency_response_attachment
+    WHERE submission_id IN (
+      SELECT s.id
+      FROM deficiency_response_submission s
+      INNER JOIN deficiency_response r ON r.id = s.deficiency_response_id
+      WHERE r.form_id = ANY($1::text[])
+    )
+  `, ids);
+  counts.deficiency_submissions = await tx.$executeRawUnsafe(`
+    DELETE FROM deficiency_response_submission
+    WHERE deficiency_response_id IN (
+      SELECT id FROM deficiency_response WHERE form_id = ANY($1::text[])
+    )
+  `, ids);
+  counts.deficiency_responses = await deleteForForms('deficiency_response');
+  counts.change_request_items = await tx.$executeRawUnsafe(`
+    DELETE FROM change_request_item
+    WHERE change_request_id IN (
+      SELECT id FROM change_request WHERE form_id = ANY($1::text[])
+    )
+  `, ids);
+  counts.change_requests = await deleteForForms('change_request');
+  counts.process_owner_declarations = await deleteForForms('process_owner_declaration');
+  counts.reminders = await deleteForForms('controls_reminder');
+  counts.design_gap_insights = await deleteForForms('design_gap_insights');
+  counts.dynamic_field_values = await deleteForForms('racm_field_values');
+  counts.sample_docs = await deleteForForms('sample_docs');
+  counts.user_docs = await deleteForForms('racm_docs');
+  counts.form_history = await deleteForForms('control_form_history');
+  counts.audit_logs = await deleteForForms('audit_logs_racm');
+  counts.key_manual_runs = await tx.$executeRawUnsafe(`
+    DELETE FROM key_manual_ai_insights_run_table rt
+    WHERE EXISTS (
+      SELECT 1 FROM key_manual_ai_insights_row_data selected
+      WHERE selected.run_id = rt.id AND selected.form_id = ANY($1::text[])
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM key_manual_ai_insights_row_data remaining
+      WHERE remaining.run_id = rt.id
+        AND (remaining.form_id IS NULL OR NOT (remaining.form_id = ANY($1::text[])))
+    )
+  `, ids);
+  counts.key_manual_rows = await deleteForForms('key_manual_ai_insights_row_data');
+  counts.risk_analysis = await deleteForForms('risk_analysis');
+  counts.approver_assignments = await deleteForForms('approver_assignments');
+  counts.racm_cc_users = await tx.$executeRawUnsafe(
+    'DELETE FROM racm_cc_users WHERE racm_identifier = ANY($1::text[])',
+    ids
+  );
+  counts.control_forms = await deleteForForms('control_forms');
+  return counts;
+}
+
 module.exports = {
   ACTIVE_RACM_DELETE_MESSAGE,
   INACTIVE_RACM_APPROVER_MESSAGE,
@@ -119,4 +186,5 @@ module.exports = {
   deleteApproverAssignmentsForRacms,
   isRacmDeleteEnabled,
   deleteAllFormScopedRows,
+  deleteAllFormScopedRowsForMany,
 };

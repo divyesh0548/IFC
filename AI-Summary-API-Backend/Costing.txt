@@ -1,9 +1,5 @@
 
 
-Model : "anthropic/claude-opus-5.5"
-
-0.05 dollar per control for generating design gap summary.
-
 
 Model : "anthropic/claude-sonnet-4.6"
 
@@ -37,3 +33,15 @@ Model : "anthropic/claude-sonnet-4.6"
 0.02 dollar per control for generating risk analysis-new method.
 
 0.03 dollar for generating concise risk list - 40 controls.
+
+
+
+
+
+Final costing------------
+
+
+Model : anthropic/claude-sonnet-4.6
+
+One Alembic CAPEX cycle of 25 controls. 
+All 3 AI modules -- 1.75 $

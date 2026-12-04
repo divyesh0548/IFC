@@ -115,6 +115,15 @@ function startScheduledJobs() {
   setInterval(() => { void runNextRiskAnalysisJob(); }, 5000).unref();
   void runNextRiskAnalysisJob();
 
+  const companyCoController = require('./controllers/company_co/company_co');
+  const designGapController = require('./controllers/company_co/design_gap_insights');
+  setInterval(() => {
+    void companyCoController.runNextKeyManualInsightJob();
+    void designGapController.runNextDesignGapJob();
+  }, 5000).unref();
+  void companyCoController.runNextKeyManualInsightJob();
+  void designGapController.runNextDesignGapJob();
+
   console.log('Starting change-request coordinator email scheduler (runs every 1 minute)...');
   setInterval(() => {
     Promise.all([
@@ -213,6 +222,15 @@ function startScheduledJobs() {
     await runBootstrap();
   } catch (error) {
     console.error('Server bootstrap failed. Starting anyway.', error);
+  }
+
+  if (connectivity.ok) {
+    try {
+      const { recoverInterruptedAiInsightJobs } = require('./utils/ai_insight_jobs');
+      await recoverInterruptedAiInsightJobs();
+    } catch (error) {
+      console.error('[AI insight jobs] Could not recover interrupted jobs:', error.message || error);
+    }
   }
 
   startScheduledJobs();

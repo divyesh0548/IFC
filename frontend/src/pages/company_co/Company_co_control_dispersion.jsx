@@ -23,10 +23,10 @@ import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { apiUrl } from '../../config/api'
 import {
-  normalizeValue,
   getFieldValue,
   classifyNatureOfControl,
   classifyControlType,
+  classifyRiskHeatValue,
   isKeyControlValue,
   isNonKeyControlValue,
   matchesDashboardFilters,
@@ -86,16 +86,15 @@ const createBusinessProcessSummaryRows = (forms, futureFilters = {}) => {
       highRiskNonAutomated: 0,
     }
 
-    const keyControl = normalizeValue(getFieldValue(form, 'key_control', 'keyControl'))
     const natureOfControl = classifyNatureOfControl(getFieldValue(form, 'nature_of_control', 'natureOfControl'))
     const controlType = classifyControlType(getFieldValue(form, 'control_type_ma', 'controlTypeMa'))
-    const riskHeat = normalizeValue(getFieldValue(form, 'risk_heat', 'riskHeat'))
+    const riskHeat = classifyRiskHeatValue(form)
 
     row.totalRacms += 1
 
-    if (isKeyControlValue(keyControl)) {
+    if (isKeyControlValue(form)) {
       row.keyControls += 1
-    } else if (isNonKeyControlValue(keyControl)) {
+    } else if (isNonKeyControlValue(form)) {
       row.nonKeyControls += 1
     }
 
@@ -140,11 +139,10 @@ const countControlsByCombination = (forms, filters = {}) =>
       return counts
     }
 
-    const keyControl = normalizeValue(getFieldValue(form, 'key_control', 'keyControl'))
     const controlType = classifyControlType(getFieldValue(form, 'control_type_ma', 'controlTypeMa'))
-    const riskHeat = normalizeValue(getFieldValue(form, 'risk_heat', 'riskHeat'))
-    const isKey = isKeyControlValue(keyControl)
-    const isHighRisk = riskHeat.includes('high')
+    const riskHeat = classifyRiskHeatValue(form)
+    const isKey = isKeyControlValue(form)
+    const isHighRisk = riskHeat === 'high'
 
     if (isKey && controlType === 'manual') {
       counts.keyManual += 1

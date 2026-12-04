@@ -4,76 +4,17 @@ import {
 } from '../../utils/controlClassificationAllowedValues'
 
 const normalizeValue = (value) => String(value || '').trim().toLowerCase()
-const normalizeKeyControlToken = normalizeClassificationToken
-
-const normalizeKeyControlWords = (value) =>
-  String(value || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
 
 const classifyKeyControlValue = (formOrValue) => {
-  if (formOrValue && typeof formOrValue === 'object' && !Array.isArray(formOrValue)) {
-    const backendClassification = String(formOrValue.key_control_classification || '').trim()
-    const normalizedBackendClassification = normalizeKeyControlToken(backendClassification)
-    if (
-      backendClassification === 'key' ||
-      normalizedBackendClassification === 'key' ||
-      normalizedBackendClassification === 'keycontrol' ||
-      normalizedBackendClassification === 'keycontrols'
-    ) {
-      return 'key'
-    }
-    if (
-      backendClassification === 'nonKey' ||
-      normalizedBackendClassification === 'nonkey' ||
-      normalizedBackendClassification === 'nonkeycontrol' ||
-      normalizedBackendClassification === 'nonkeycontrols'
-    ) {
-      return 'nonKey'
-    }
+  if (!formOrValue || typeof formOrValue !== 'object' || Array.isArray(formOrValue)) return 'unclassified'
+  const classification = String(formOrValue.key_control_classification || '').trim()
+  return classification === 'key' || classification === 'nonKey' ? classification : 'unclassified'
+}
 
-    const rawValue = getFieldValue(formOrValue, 'key_control', 'keyControl')
-    const rawClassification = classifyKeyControlValue(rawValue)
-    if (rawClassification !== 'unclassified') {
-      return rawClassification
-    }
-
-    if (backendClassification === 'unclassified' || normalizedBackendClassification === 'unclassified') {
-      return 'unclassified'
-    }
-
-    return 'unclassified'
-  }
-
-  // Prefer shared allowed list (Yes / No) when present.
-  if (isAllowedClassificationValue('key_control', formOrValue)) {
-    const token = normalizeKeyControlToken(formOrValue)
-    if (token === 'no' || token.startsWith('non')) {
-      return 'nonKey'
-    }
-    return 'key'
-  }
-
-  const normalized = normalizeValue(formOrValue)
-  const normalizedToken = normalizeKeyControlToken(formOrValue)
-  const normalizedWords = normalizeKeyControlWords(formOrValue)
-  const wordTokens = normalizedWords ? normalizedWords.split(/\s+/).filter(Boolean) : []
-
-  if (
-    normalized === 'no' ||
-    wordTokens.includes('non') ||
-    normalizedWords.includes('non key') ||
-    normalizedToken.startsWith('nonkey')
-  ) {
-    return 'nonKey'
-  }
-
-  if (normalized === 'yes' || normalizedToken === 'keycontrol' || normalizedToken === 'keycontrols') {
-    return 'key'
-  }
-
-  return 'unclassified'
+const classifyRiskHeatValue = (formOrValue) => {
+  if (!formOrValue || typeof formOrValue !== 'object' || Array.isArray(formOrValue)) return 'unclassified'
+  const classification = String(formOrValue.risk_heat_classification || '').trim().toLowerCase()
+  return ['high', 'medium', 'low'].includes(classification) ? classification : 'unclassified'
 }
 
 const isKeyControlValue = (valueOrForm) => classifyKeyControlValue(valueOrForm) === 'key'
@@ -193,12 +134,11 @@ const matchesDashboardFilters = (form, filters = {}) => {
 }
 
 const getUnclassifiedFlags = (form) => {
-  const keyRaw = getFieldValue(form, 'key_control', 'keyControl')
   const natureRaw = getFieldValue(form, 'nature_of_control', 'natureOfControl')
   const typeRaw = getFieldValue(form, 'control_type_ma', 'controlTypeMa')
 
-  // Single source: backend/config/control_classification_allowed_values.json
-  const key = !isAllowedClassificationValue('key_control', keyRaw)
+  // Prefer the canonical classification returned by the backend.
+  const key = classifyKeyControlValue(form) === 'unclassified'
   const nature = !isAllowedClassificationValue('nature_of_control', natureRaw)
   const type = !isAllowedClassificationValue('control_type_ma', typeRaw)
 
@@ -266,6 +206,7 @@ export {
   classifyNatureOfControl,
   classifyControlType,
   classifyKeyControlValue,
+  classifyRiskHeatValue,
   isKeyControlValue,
   isNonKeyControlValue,
   formatProcessName,

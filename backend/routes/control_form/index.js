@@ -11,6 +11,7 @@ router.get('/column-mapping-config', controller.verifyAuth, controller.getColumn
 router.get('/delete-enabled', controller.verifyAuth, controller.getRacmDeleteEnabled);
 router.get('/control-frequency-options', controller.verifyAuth, controller.getControlFrequencyOptions);
 router.post('/bulk-import-rows', controller.verifyAuth, controller.bulkImportRows);
+router.delete('/bulk', controller.verifyAuth, controller.deleteControlFormsBulk);
 router.get('/', controller.verifyAuth, controller.listControlForms);
 router.get('/assignment-eligible', controller.verifyAuth, controller.listAssignmentEligible);
 router.get('/stats', controller.verifyAuth, controller.getControlFormsStats);

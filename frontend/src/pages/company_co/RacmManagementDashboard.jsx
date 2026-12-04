@@ -1442,32 +1442,27 @@ function RacmManagementDashboard() {
       let deletedSampleDocRows = 0
       let deletedUserDocRows = 0
 
-      // Delete each form sequentially
-      for (const formId of formIds) {
-        try {
-          const response = await fetch(`${API_BASE_URL}/api/control-forms/${formId}`, {
-            method: 'DELETE',
-            credentials: 'include',
-          })
-
-          const data = await response.json()
-
-          if (response.ok && data.success) {
-            successCount++
-            deletedS3ObjectCount += Number(data.deleted_documents?.s3_objects || 0)
-            deletedSampleDocRows += Number(data.deleted_documents?.sample_doc_rows || 0)
-            deletedUserDocRows += Number(data.deleted_documents?.user_uploaded_rows || 0)
-          } else {
-            failCount++
-            if (String(data.message || '').includes('Active RACM cannot be deleted')) {
-              activeBlockedCount++
-            }
-            console.error(`Failed to delete form ${formId}:`, data.message)
-          }
-        } catch (error) {
-          failCount++
-          console.error(`Error deleting form ${formId}:`, error)
-        }
+      const response = await fetch(`${API_BASE_URL}/api/control-forms/bulk`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ form_ids: formIds }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data?.success) {
+        throw new Error(data?.message || 'Failed to delete RACMs')
+      }
+      const deleteResults = Array.isArray(data.data?.results) ? data.data.results : []
+      successCount = deleteResults.filter((result) => result.success).length
+      failCount = deleteResults.length - successCount
+      activeBlockedCount = deleteResults.filter((result) => (
+        String(result.message || '').includes('Active RACM cannot be deleted')
+      )).length
+      deletedS3ObjectCount = Number(data.data?.deleted_documents?.s3_objects || 0)
+      deletedSampleDocRows = Number(data.data?.deleted_documents?.sample_doc_rows || 0)
+      deletedUserDocRows = Number(data.data?.deleted_documents?.user_uploaded_rows || 0)
+      if (deleteResults.length === 0 && failCount === 0) {
+        throw new Error('The server did not return any RACM deletion results.')
       }
 
       if (successCount > 0) {

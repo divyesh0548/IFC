@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const path = require('path');
 const { prisma } = require('../../lib/prisma');
-const { uploadFileToS3, deleteFileFromS3 } = require('../../utils/s3Upload');
+const { uploadFileToS3, deleteFileFromS3, deleteFilesFromS3 } = require('../../utils/s3Upload');
 const { normalizeDateOnlyValue } = require('../../utils/dateOnly');
 const { sendEmail } = require('../../utils/send_email');
 const {
@@ -64,6 +64,7 @@ const {
   buildSampleDocumentS3FolderPath,
   buildUserDocumentS3FolderPath,
   collectRacmS3DocumentKeys,
+  collectRacmS3DocumentsByFormIds,
   getControlFormDocumentRows,
   getControlFormUserDocumentContext,
   insertSampleDocument,
@@ -86,7 +87,9 @@ const {
   getInactiveRacmApproverAccessError,
   isRacmDeleteEnabled,
   deleteAllFormScopedRows,
+  deleteAllFormScopedRowsForMany,
 } = require('../../utils/racm_delete');
+const { FAILED_MESSAGE } = require('../../utils/racm_failure');
 const {
   getMissingRacmRequiredFields,
   formatMissingRacmRequiredFields,
@@ -1597,7 +1600,13 @@ async function bulkImportRows(req, res) {
         await client.query('SAVEPOINT risk_analysis_enqueue');
         try {
           riskAnalysisJob = await enqueueRiskAnalysis(client, {
-            companyIdentifier, unitId, businessProcess, coordinatorEmail: coordinatorEmailId,
+            companyIdentifier,
+            unitId,
+            businessProcess,
+            coordinatorEmail: coordinatorEmailId,
+            formIds: createdAuditEvents
+              .map((event) => String(event.formId || '').trim())
+              .filter(Boolean),
           });
           await client.query('RELEASE SAVEPOINT risk_analysis_enqueue');
         } catch (error) {
@@ -4406,7 +4415,8 @@ async function bulkSetDueDate(req, res) {
           AND EXISTS (
             SELECT 1
             FROM coordinator_unit_assignments cua
-            WHERE cua.company_identifier = cf.company_identifier
+            WHERE cua.company_identifier = $1
+              AND cua.company_identifier = cf.company_identifier
               AND cua.unit_id = cf.unit_id
               AND LOWER(TRIM(cua.coordinator_email_id)) = $3
           )
@@ -4815,7 +4825,8 @@ async function replicateControlForm(req, res) {
           AND EXISTS (
             SELECT 1
             FROM coordinator_unit_assignments cua
-            WHERE cua.company_identifier = cf.company_identifier
+            WHERE cua.company_identifier = $2
+              AND cua.company_identifier = cf.company_identifier
               AND cua.unit_id = cf.unit_id
               AND LOWER(TRIM(cua.coordinator_email_id)) = $3
           )
@@ -5172,6 +5183,216 @@ async function deleteControlForm(req, res) {
       message: 'Error deleting RACM',
       error: error.message
     });
+  }
+}
+
+async function deleteControlFormsBulk(req, res) {
+  try {
+    const formIds = [...new Set(
+      (Array.isArray(req.body?.form_ids) ? req.body.form_ids : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    )];
+    if (formIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'Select at least one RACM to delete.' });
+    }
+    if (formIds.length > 5000) {
+      return res.status(400).json({ success: false, message: 'A maximum of 5,000 RACMs can be deleted at a time.' });
+    }
+
+    const user = await prisma.ifcUser.findFirst({
+      where: { emailId: { equals: req.user?.email_id, mode: 'insensitive' } },
+      select: { role: true, companyIdentifier: true },
+    });
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'User not found' });
+    }
+    if (user.role !== 'company_co') {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. Only company coordinators can delete RACM entries.',
+      });
+    }
+    if (!isRacmDeleteEnabled()) {
+      return res.status(403).json({
+        success: false,
+        message: 'RACM deletion is available only when the server is running in development.',
+      });
+    }
+
+    const coordinatorCompany = String(user.companyIdentifier || '').trim();
+    const coordinatorEmail = String(req.user?.email_id || '').trim().toLowerCase();
+    const formsResult = await pool.query(
+      `
+        SELECT
+          cf.form_id,
+          cf.company_identifier,
+          cf.unit_id,
+          cf.active,
+          cf.template_id,
+          cf.control_design_conclusion,
+          EXISTS (
+            SELECT 1
+            FROM coordinator_unit_assignments cua
+            WHERE cua.company_identifier = $2
+              AND cua.company_identifier = cf.company_identifier
+              AND cua.unit_id = cf.unit_id
+              AND LOWER(TRIM(cua.coordinator_email_id)) = $3
+          ) AS has_coordinator_unit_access
+        FROM control_forms cf
+        WHERE cf.form_id = ANY($1::text[])
+      `,
+      [formIds, coordinatorCompany, coordinatorEmail]
+    );
+    const formsById = new Map(formsResult.rows.map((form) => [String(form.form_id), form]));
+    const resultsById = new Map(formIds.map((formId) => [formId, {
+      form_id: formId,
+      success: false,
+      message: null,
+      deleted_documents: { s3_objects: 0, sample_doc_rows: 0, user_uploaded_rows: 0 },
+    }]));
+    const eligibleForms = [];
+
+    for (const formId of formIds) {
+      const form = formsById.get(formId);
+      const result = resultsById.get(formId);
+      if (!form) {
+        result.message = 'RACM not found';
+      } else if (String(form.company_identifier || '').trim() !== coordinatorCompany) {
+        result.message = 'Access denied. You can only delete forms from your own company.';
+      } else if (form.has_coordinator_unit_access !== true) {
+        result.message = 'Access denied. You are not assigned to this unit.';
+      } else if (String(form.control_design_conclusion || '').trim().toLowerCase() === 'failed') {
+        result.message = FAILED_MESSAGE;
+      } else {
+        const activeError = getActiveRacmDeleteError(form.active);
+        if (activeError) result.message = activeError;
+        else eligibleForms.push(form);
+      }
+    }
+
+    if (eligibleForms.length > 0) {
+      const eligibleIds = eligibleForms.map((form) => String(form.form_id));
+      const documentData = await collectRacmS3DocumentsByFormIds(prisma, eligibleIds);
+      let storageErrors = [];
+      try {
+        const deletion = await deleteFilesFromS3(documentData.keys);
+        storageErrors = deletion.errors || [];
+      } catch (error) {
+        console.error('Bulk RACM S3 deletion failed:', error);
+        for (const form of eligibleForms) {
+          resultsById.get(String(form.form_id)).message = 'Error deleting associated documents from storage';
+        }
+        storageErrors = [{ Key: null, Message: error.message || 'S3 delete failed' }];
+      }
+
+      const storageFailedIds = new Set();
+      for (const storageError of storageErrors) {
+        const affectedForms = documentData.keyToFormIds.get(String(storageError.Key || ''));
+        if (affectedForms?.size) {
+          for (const formId of affectedForms) storageFailedIds.add(formId);
+        } else {
+          for (const formId of eligibleIds) storageFailedIds.add(formId);
+        }
+      }
+      for (const formId of storageFailedIds) {
+        resultsById.get(formId).message = 'Error deleting associated documents from storage';
+      }
+
+      const databaseDeleteIds = eligibleIds.filter((formId) => !storageFailedIds.has(formId));
+      if (databaseDeleteIds.length > 0) {
+        const hasTemplatedRacms = eligibleForms.some((form) => Boolean(form.template_id));
+        const templateSchemaReady = hasTemplatedRacms
+          ? await isRacmTemplateSchemaReady(pool)
+          : false;
+        await prisma.$transaction(async (tx) => {
+          const lockedForms = await tx.$queryRawUnsafe(`
+            SELECT
+              cf.form_id,
+              cf.company_identifier,
+              cf.unit_id,
+              cf.active,
+              cf.template_id,
+              cf.control_design_conclusion,
+              EXISTS (
+                SELECT 1
+                FROM coordinator_unit_assignments cua
+                WHERE cua.company_identifier = $2
+                  AND cua.company_identifier = cf.company_identifier
+                  AND cua.unit_id = cf.unit_id
+                  AND LOWER(TRIM(cua.coordinator_email_id)) = $3
+              ) AS has_coordinator_unit_access
+            FROM control_forms cf
+            WHERE cf.form_id = ANY($1::text[])
+            FOR UPDATE OF cf
+          `, databaseDeleteIds, coordinatorCompany, coordinatorEmail);
+          const lockedById = new Map(lockedForms.map((form) => [String(form.form_id), form]));
+          const finalDeleteIds = [];
+          for (const formId of databaseDeleteIds) {
+            const form = lockedById.get(formId);
+            const result = resultsById.get(formId);
+            if (!form) {
+              result.message = 'RACM not found';
+            } else if (String(form.company_identifier || '').trim() !== coordinatorCompany || form.has_coordinator_unit_access !== true) {
+              result.message = 'Access denied. RACM is no longer assigned to this coordinator.';
+            } else if (String(form.control_design_conclusion || '').trim().toLowerCase() === 'failed') {
+              result.message = FAILED_MESSAGE;
+            } else {
+              const activeError = getActiveRacmDeleteError(form.active);
+              if (activeError) result.message = activeError;
+              else finalDeleteIds.push(formId);
+            }
+          }
+
+          if (finalDeleteIds.length === 0) return;
+          if (templateSchemaReady) {
+            await tx.$executeRawUnsafe(`
+              WITH template_counts AS (
+                SELECT template_id, COUNT(*)::int AS delete_count
+                FROM control_forms
+                WHERE form_id = ANY($1::text[]) AND template_id IS NOT NULL
+                GROUP BY template_id
+              )
+              UPDATE racm_templates rt
+              SET linked_racm_count = GREATEST(rt.linked_racm_count - template_counts.delete_count, 0)
+              FROM template_counts
+              WHERE rt.id = template_counts.template_id
+            `, finalDeleteIds);
+          }
+          await deleteAllFormScopedRowsForMany(tx, finalDeleteIds);
+          for (const formId of finalDeleteIds) {
+            const docs = documentData.byFormId.get(formId);
+            const result = resultsById.get(formId);
+            result.success = true;
+            result.message = null;
+            result.deleted_documents = {
+              s3_objects: docs?.keys.size || 0,
+              sample_doc_rows: docs?.sampleDocRows || 0,
+              user_uploaded_rows: docs?.userUploadedRows || 0,
+            };
+          }
+        }, { maxWait: 10000, timeout: 60000 });
+      }
+    }
+
+    const results = [...resultsById.values()];
+    const successCount = results.filter((result) => result.success).length;
+    const failedCount = results.length - successCount;
+    const deletedDocuments = results.reduce((counts, result) => {
+      if (!result.success) return counts;
+      counts.s3_objects += result.deleted_documents.s3_objects;
+      counts.sample_doc_rows += result.deleted_documents.sample_doc_rows;
+      counts.user_uploaded_rows += result.deleted_documents.user_uploaded_rows;
+      return counts;
+    }, { s3_objects: 0, sample_doc_rows: 0, user_uploaded_rows: 0 });
+    return res.status(200).json({
+      success: true,
+      message: `Deleted ${successCount} RACM(s); ${failedCount} could not be deleted.`,
+      data: { results, success_count: successCount, failed_count: failedCount, deleted_documents: deletedDocuments },
+    });
+  } catch (error) {
+    console.error('Error bulk deleting RACMs:', error);
+    return res.status(500).json({ success: false, message: 'Error deleting RACMs', error: error.message });
   }
 }
 
@@ -6030,6 +6251,7 @@ module.exports = {
   createControlForm,
   replicateControlForm,
   deleteControlForm,
+  deleteControlFormsBulk,
   getApproverStatus,
   selfAssignRacm,
   transferSelfAssignedRacmToProcessOwner,

@@ -7,10 +7,13 @@ const {
   checkAiSummaryHealth,
   getAiSummaryConfig,
 } = require('../../utils/ai_summary_client');
-
-/** In-memory design-gap jobs (one active job per coordinator). */
-const designGapJobs = new Map();
-const activeJobByCoordinator = new Map();
+const {
+  claimNextAiInsightJob,
+  createAiInsightJob,
+  findActiveAiInsightJob,
+  getAiInsightJob,
+  saveAiInsightJob,
+} = require('../../utils/ai_insight_jobs');
 
 function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
@@ -19,7 +22,7 @@ function normalizeEmail(value) {
 function shapeJob(job) {
   if (!job) return null;
   return {
-    job_id: job.job_id,
+    job_id: job.id,
     status: job.status,
     unit_id: job.unit_id,
     total: job.total,
@@ -33,40 +36,31 @@ function shapeJob(job) {
     finished_at: job.finished_at || null,
     message: job.message || null,
     dry_run: Boolean(job.dry_run),
-    dry_run_prompt_count: Array.isArray(job.dry_run_prompts) ? job.dry_run_prompts.length : 0,
-    dry_run_txt: job.dry_run_txt || null,
+    dry_run_prompt_count: job.dry_run ? 1 : 0,
+    dry_run_txt: job.dry_run_text || null,
   };
 }
 
-function getActiveJobForCoordinator(coordinatorEmail) {
-  const jobId = activeJobByCoordinator.get(coordinatorEmail);
-  if (!jobId) return null;
-  const job = designGapJobs.get(jobId);
-  if (!job) {
-    activeJobByCoordinator.delete(coordinatorEmail);
-    return null;
-  }
-  if (job.status === 'running' || job.status === 'pending') {
-    return job;
-  }
-  return null;
+async function getActiveJobForCoordinator(companyIdentifier, coordinatorEmail) {
+  return findActiveAiInsightJob({
+    jobType: 'design_gap',
+    companyIdentifier,
+    requestedByEmail: coordinatorEmail,
+  });
 }
 
 async function processDesignGapJob(job) {
-  job.status = 'running';
-  job.started_at = new Date().toISOString();
-  job.dry_run = false;
-  job.dry_run_prompts = [];
-
-  for (const form of job.to_process) {
-    if (job.status === 'cancelled') break;
+  const forms = Array.isArray(job.payload?.forms) ? job.payload.forms : [];
+  let nextIndex = Number(job.payload?.next_index || 0);
+  for (let index = nextIndex; index < forms.length; index += 1) {
+    const form = forms[index];
     job.current_form_id = form.form_id;
     job.current_control_number = form.control_number || null;
     try {
       const payload = await loadControlPayloadForDesignGap(
         job.company_identifier,
         form.form_id,
-        job.coordinator_email
+        job.requested_by_email
       );
       if (!payload) {
         job.errors.push({
@@ -75,21 +69,18 @@ async function processDesignGapJob(job) {
           error: 'Control not accessible',
         });
         job.processed += 1;
-        continue;
-      }
-      const analysis = await analyzeDesignGapControl(payload, { dryRun: false });
-      if (analysis?.dry_run || analysis?.dry_run_txt) {
-        job.dry_run = true;
-        job.dry_run_prompts.push({
-          form_id: form.form_id,
-          control_number: form.control_number,
-          text: analysis.dry_run_txt || '',
-        });
-        // Do not persist dry-run rows as real insights
       } else {
-        await upsertDesignGapInsight(analysis);
+        const analysis = await analyzeDesignGapControl(payload, { dryRun: false });
+        if (analysis?.dry_run || analysis?.dry_run_txt) {
+          job.dry_run = true;
+          job.dry_run_text = analysis.dry_run_txt || job.dry_run_text;
+          // Dry-run responses are prompts only and must never be stored as insights.
+        } else {
+          await upsertDesignGapInsight(analysis);
+          job.generated += 1;
+        }
+        job.processed += 1;
       }
-      job.processed += 1;
     } catch (error) {
       console.error('Design gap job error for', form.form_id, error);
       job.errors.push({
@@ -100,33 +91,26 @@ async function processDesignGapJob(job) {
       });
       job.processed += 1;
     }
+    job.payload.next_index = index + 1;
+    await saveAiInsightJob(job);
   }
 
+  job.status = job.errors.length > 0 && job.processed === job.errors.length ? 'failed' : 'completed';
+  job.message = job.dry_run
+    ? 'Dry-run complete. No AI insight rows were saved.'
+    : `Generated ${job.generated} of ${job.total}. Skipped existing: ${job.skipped_existing}. Errors: ${job.errors.length}.`;
   job.current_form_id = null;
   job.current_control_number = null;
   job.finished_at = new Date().toISOString();
-  if (job.dry_run && job.dry_run_prompts.length > 0) {
-    job.dry_run_txt = job.dry_run_prompts
-      .map((entry) => entry.text || '')
-      .filter(Boolean)
-      .join('\n\n' + '='.repeat(72) + '\n\n');
-  }
-  if (job.status !== 'cancelled') {
-    job.status = job.errors.length > 0 && job.processed === job.errors.length ? 'failed' : 'completed';
-    if (job.dry_run) {
-      job.message =
-        job.status === 'completed'
-          ? `Dry-run complete: ${job.dry_run_prompts.length} prompt file(s) ready. No AI calls; insights not saved.`
-          : 'Design-gap dry-run failed';
-    } else {
-      job.message =
-        job.status === 'completed'
-          ? `Generated ${job.processed - job.errors.length} of ${job.total}. Skipped existing: ${job.skipped_existing}. Errors: ${job.errors.length}.`
-          : 'Design-gap job failed';
-    }
-  }
-  if (activeJobByCoordinator.get(job.coordinator_email) === job.job_id) {
-    activeJobByCoordinator.delete(job.coordinator_email);
+  await saveAiInsightJob(job);
+}
+
+async function runNextDesignGapJob() {
+  try {
+    const job = await claimNextAiInsightJob('design_gap');
+    if (job) await processDesignGapJob(job);
+  } catch (error) {
+    console.error('Could not process durable design-gap job:', error);
   }
 }
 
@@ -753,7 +737,7 @@ async function generateDesignGapInsights(req, res) {
       });
     }
 
-    const active = getActiveJobForCoordinator(coordinatorEmail);
+    const active = await getActiveJobForCoordinator(companyIdentifier, coordinatorEmail);
     if (active) {
       return res.status(409).json({
         success: false,
@@ -833,41 +817,16 @@ async function generateDesignGapInsights(req, res) {
       });
     }
 
-    const jobId = crypto.randomUUID();
-    const job = {
-      job_id: jobId,
-      company_identifier: companyIdentifier,
-      coordinator_email: coordinatorEmail,
-      unit_id: unitIds[0],
-      status: 'pending',
+    const job = await createAiInsightJob({
+      id: crypto.randomUUID(),
+      jobType: 'design_gap',
+      companyIdentifier,
+      requestedByEmail: coordinatorEmail,
+      unitId: unitIds[0],
+      status: 'queued',
       total: toProcess.length,
-      processed: 0,
-      skipped_existing: skippedExisting,
-      current_control_number: null,
-      current_form_id: null,
-      errors: [],
-      to_process: toProcess,
-      started_at: null,
-      finished_at: null,
-      message: null,
-      dry_run: false,
-      dry_run_prompts: [],
-      dry_run_txt: null,
-    };
-
-    designGapJobs.set(jobId, job);
-    activeJobByCoordinator.set(coordinatorEmail, jobId);
-
-    setImmediate(() => {
-      processDesignGapJob(job).catch((error) => {
-        console.error('Design gap job crashed', jobId, error);
-        job.status = 'failed';
-        job.message = error.message || 'Job crashed';
-        job.finished_at = new Date().toISOString();
-        if (activeJobByCoordinator.get(coordinatorEmail) === jobId) {
-          activeJobByCoordinator.delete(coordinatorEmail);
-        }
-      });
+      skippedExisting,
+      payload: { forms: toProcess, next_index: 0 },
     });
 
     return res.status(202).json({
@@ -927,8 +886,9 @@ async function getDesignGapJob(req, res) {
         message: 'Company coordinator context is required',
       });
     }
-    const job = designGapJobs.get(jobId);
-    if (!job || job.coordinator_email !== coordinatorEmail) {
+    const companyIdentifier = String(req.user?.company_identifier || '').trim();
+    const job = await getAiInsightJob(jobId);
+    if (!job || job.job_type !== 'design_gap' || job.company_identifier !== companyIdentifier || job.requested_by_email !== coordinatorEmail) {
       return res.status(404).json({
         success: false,
         message: 'Job not found',
@@ -956,7 +916,8 @@ async function getActiveDesignGapJob(req, res) {
         message: 'Company coordinator context is required',
       });
     }
-    const job = getActiveJobForCoordinator(coordinatorEmail);
+    const companyIdentifier = String(req.user?.company_identifier || '').trim();
+    const job = await getActiveJobForCoordinator(companyIdentifier, coordinatorEmail);
     return res.status(200).json({
       success: true,
       data: job ? shapeJob(job) : null,
@@ -979,4 +940,5 @@ module.exports = {
   enqueueDesignGapInsightsForImport,
   getDesignGapJob,
   getActiveDesignGapJob,
+  runNextDesignGapJob,
 };

@@ -23,6 +23,7 @@ const {
   isUnclassifiedKeyControlValue,
   isKeyControlValue,
 } = require('../../utils/key_control_classification');
+const { classifyRiskHeatValue, isHighRiskHeatValue } = require('../../utils/risk_heat_classification');
 const {
   getAllowedClassificationValues,
   isAllowedClassificationValue,
@@ -50,6 +51,12 @@ const {
   buildUnitSampleSizeConfigResponse,
 } = require('../../utils/sample_size_resolver');
 const { logAuditEvent } = require('../../utils/auditLog');
+const {
+  claimNextAiInsightJob,
+  createAiInsightJob,
+  getAiInsightJob,
+  saveAiInsightJob,
+} = require('../../utils/ai_insight_jobs');
 const { buildIfcReport, emptyIfcReportPayload } = require('../../utils/ifc_report');
 const { getRacmExportData } = require('../../utils/racm_export');
 const { getPresignedUrl } = require('../../utils/s3Upload');
@@ -69,9 +76,6 @@ const RACM_SPECIFIC_APPROVER_ASSIGNMENT_ACTION = 'RACM Specific approver assignm
 
 const KEY_MANUAL_AI_PROMPT_VERSION = 'v2';
 const BUSINESS_PROCESS_OVERVIEW_UNIT_SCOPE = '__PROCESS__';
-const keyManualInsightJobs = new Map();
-const keyManualInsightJobQueue = [];
-let keyManualInsightWorkerRunning = false;
 
 function normalizeEmail(email) {
   return (email || '').trim().toLowerCase();
@@ -469,6 +473,7 @@ async function getCoordinatorDashboardRacmRows(scope) {
     ...row,
     key_control_classification: classifyKeyControlValue(row?.key_control),
     control_type_classification: classifyDashboardControlType(row?.control_type_ma),
+    risk_heat_classification: classifyRiskHeatValue(row?.risk_heat),
   }));
 }
 
@@ -497,10 +502,6 @@ const KEY_MANUAL_CONTROL_SQL = `
   regexp_replace(LOWER(TRIM(COALESCE(cf.control_type_ma, ''))), '[^a-z0-9]+', '', 'g') = ANY(${toSqlTextArray(MANUAL_CONTROL_TYPE_TOKENS)})
   AND regexp_replace(LOWER(TRIM(COALESCE(cf.key_control, ''))), '[^a-z0-9]+', '', 'g') = ANY(${toSqlTextArray(KEY_CONTROL_VALUE_TOKENS)})
 `;
-
-function isHighRiskHeatValue(value) {
-  return String(value || '').trim().toLowerCase().includes('high');
-}
 
 function filterHighRiskKeyManualControls(rows) {
   return filterKeyManualControls(rows).filter((row) => isHighRiskHeatValue(row?.risk_heat));
@@ -567,6 +568,7 @@ async function getCoordinatorAssignedUnitScopedRacmRows({
       ...row,
       key_control_classification: classifyKeyControlValue(row?.key_control),
       control_type_classification: classifyDashboardControlType(row?.control_type_ma),
+      risk_heat_classification: classifyRiskHeatValue(row?.risk_heat),
     })),
   };
 }
@@ -3605,7 +3607,7 @@ function shapeKeyManualInsightJob(job) {
     total: job.total,
     processed: job.processed,
     generated: job.generated,
-    skipped_existing: job.skipped,
+    skipped_existing: job.skipped_existing,
     error_count: job.errors.length,
     current_control_number: job.current_control_number,
     errors: job.errors,
@@ -3643,11 +3645,32 @@ async function acquireAiModelLockForBackgroundJob(job) {
 
 async function processKeyManualInsightJob(job) {
   job.status = 'running';
+  const formIds = Array.isArray(job.payload?.form_ids) ? job.payload.form_ids : [];
+  let nextIndex = Number(job.payload?.next_index || 0);
   try {
-    for (const row of job.rows) {
-      const formId = String(row.form_id || '').trim();
-      job.current_control_number = row.control_number || null;
+    for (let index = nextIndex; index < formIds.length; index += 1) {
+      const formId = String(formIds[index] || '').trim();
+      job.current_form_id = formId || null;
       try {
+        const controlResult = await pool.query(
+          `SELECT cf.form_id, cf.control_number, cf.business_process, cf.sub_process,
+                  cf.risk_description, cf.control_objective, cf.standard_control_description,
+                  cf.nature_of_control, cf.control_frequency, cf.whether_fraud_risks_exist,
+                  cf.control_type_fo, cf.control_type_ma, cf.key_control, cf.risk_heat,
+                  cf.control_relies_on_ipe, cf.application_name
+           FROM control_forms cf
+           WHERE cf.company_identifier = $1 AND cf.form_id = $2
+             AND EXISTS (
+               SELECT 1 FROM coordinator_unit_assignments cua
+               WHERE cua.company_identifier = cf.company_identifier
+                 AND cua.unit_id = cf.unit_id
+                 AND LOWER(TRIM(cua.coordinator_email_id)) = $3
+             )`,
+          [job.company_identifier, formId, job.requested_by_email]
+        );
+        const row = filterKeyManualControls(controlResult.rows)[0];
+        if (!row) throw new Error('Control no longer matches the configured Key + Manual classifications or is no longer assigned to this coordinator.');
+        job.current_control_number = row.control_number || null;
         const existing = formId
           ? await prisma.keyManualAiInsightsRowData.findFirst({
             where: { companyIdentifier: job.company_identifier, formId },
@@ -3655,8 +3678,10 @@ async function processKeyManualInsightJob(job) {
           })
           : null;
         if (existing) {
-          job.skipped += 1;
+          job.skipped_existing += 1;
           job.processed += 1;
+          job.payload.next_index = index + 1;
+          await saveAiInsightJob(job);
           continue;
         }
 
@@ -3671,6 +3696,8 @@ async function processKeyManualInsightJob(job) {
           if (llmResponse?.dry_run) {
             job.dry_run = true;
             job.processed += 1;
+            job.payload.next_index = index + 1;
+            await saveAiInsightJob(job);
             continue;
           }
 
@@ -3682,13 +3709,15 @@ async function processKeyManualInsightJob(job) {
             job.company_identifier,
             llmResponse?.model_name || null
           );
+          const summaryText = formatKeyManualSummary(llmResult);
+          if (!summaryText) throw new Error('AI response did not contain any insight fields to save.');
           await upsertKeyManualSummary({
             companyIdentifier: job.company_identifier,
             runId: run.id,
             formId,
             controlNumber: String(llmResult.controlNumber || row.control_number || '').trim(),
             businessProcess,
-            text: formatKeyManualSummary(llmResult),
+            text: summaryText,
           });
           job.generated += 1;
         } finally {
@@ -3702,40 +3731,36 @@ async function processKeyManualInsightJob(job) {
         console.error('Automatic Key + Manual insight error for', formId, error);
         job.errors.push({
           form_id: formId,
-          control_number: row.control_number,
+          control_number: job.current_control_number,
           error: error.message || 'Generation failed',
         });
       }
       job.processed += 1;
+      job.payload.next_index = index + 1;
+      await saveAiInsightJob(job);
     }
     job.status = job.errors.length > 0 && job.generated === 0 ? 'failed' : 'completed';
     job.message = job.dry_run
       ? 'AI dry-run mode is enabled; no insights were saved.'
-      : `Generated ${job.generated} insight(s); skipped existing: ${job.skipped}; errors: ${job.errors.length}.`;
+      : `Generated ${job.generated} insight(s); skipped existing: ${job.skipped_existing}; errors: ${job.errors.length}.`;
   } catch (error) {
     console.error('Automatic Key + Manual insight job crashed', job.id, error);
     job.status = 'failed';
     job.message = error.message || 'Job failed';
   } finally {
+    job.current_form_id = null;
     job.current_control_number = null;
-    job.rows = [];
     job.finished_at = new Date().toISOString();
+    await saveAiInsightJob(job);
   }
 }
 
-async function drainKeyManualInsightJobQueue() {
-  if (keyManualInsightWorkerRunning) return;
-  keyManualInsightWorkerRunning = true;
+async function runNextKeyManualInsightJob() {
   try {
-    while (keyManualInsightJobQueue.length > 0) {
-      const job = keyManualInsightJobQueue.shift();
-      await processKeyManualInsightJob(job);
-    }
-  } finally {
-    keyManualInsightWorkerRunning = false;
-    if (keyManualInsightJobQueue.length > 0) {
-      setImmediate(() => { void drainKeyManualInsightJobQueue(); });
-    }
+    const job = await claimNextAiInsightJob('key_manual');
+    if (job) await processKeyManualInsightJob(job);
+  } catch (error) {
+    console.error('Could not process durable Key + Manual insight job:', error);
   }
 }
 
@@ -3780,41 +3805,37 @@ async function enqueueKeyManualAiInsightsJob({ companyIdentifier, coordinatorEma
     [normalizedCompany, normalizedFormIds, normalizedCoordinatorEmail]
   );
   const rows = filterKeyManualControls(result.rows);
-  const job = {
+  const job = await createAiInsightJob({
     id: crypto.randomUUID(),
-    company_identifier: normalizedCompany,
-    coordinator_email: normalizedCoordinatorEmail,
-    status: 'queued',
+    jobType: 'key_manual',
+    companyIdentifier: normalizedCompany,
+    requestedByEmail: normalizedCoordinatorEmail,
+    payload: { form_ids: rows.map((row) => String(row.form_id || '').trim()).filter(Boolean), next_index: 0 },
     total: rows.length,
-    processed: 0,
-    generated: 0,
-    skipped: 0,
-    errors: [],
-    current_control_number: null,
-    dry_run: false,
+    status: rows.length ? 'queued' : 'completed',
     message: rows.length ? null : 'No imported controls match the configured Key + Manual classifications.',
-    rows,
-    created_at: new Date().toISOString(),
-    finished_at: rows.length ? null : new Date().toISOString(),
-  };
-  if (rows.length === 0) job.status = 'completed';
-  keyManualInsightJobs.set(job.id, job);
-  if (rows.length > 0) {
-    keyManualInsightJobQueue.push(job);
-    setImmediate(() => { void drainKeyManualInsightJobQueue(); });
+  });
+  if (rows.length === 0) {
+    job.finished_at = new Date().toISOString();
+    await saveAiInsightJob(job);
   }
   return shapeKeyManualInsightJob(job);
 }
 
 async function getKeyManualAiInsightsJob(req, res) {
-  const jobId = String(req.params?.job_id || '').trim();
-  const companyIdentifier = String(req.user?.company_identifier || '').trim();
-  const coordinatorEmail = normalizeEmail(req.user?.email_id);
-  const job = keyManualInsightJobs.get(jobId);
-  if (!job || job.company_identifier !== companyIdentifier || job.coordinator_email !== coordinatorEmail) {
-    return res.status(404).json({ success: false, message: 'Job not found' });
+  try {
+    const jobId = String(req.params?.job_id || '').trim();
+    const companyIdentifier = String(req.user?.company_identifier || '').trim();
+    const coordinatorEmail = normalizeEmail(req.user?.email_id);
+    const job = await getAiInsightJob(jobId);
+    if (!job || job.job_type !== 'key_manual' || job.company_identifier !== companyIdentifier || job.requested_by_email !== coordinatorEmail) {
+      return res.status(404).json({ success: false, message: 'Job not found' });
+    }
+    return res.status(200).json({ success: true, data: shapeKeyManualInsightJob(job) });
+  } catch (error) {
+    console.error('Get Key + Manual insight job error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load job status' });
   }
-  return res.status(200).json({ success: true, data: shapeKeyManualInsightJob(job) });
 }
 
 async function generateKeyManualAiInsightsRun(req, res) {
@@ -7454,7 +7475,7 @@ async function getIfcReportPptxData(req, res) {
     if (!financialYear) return res.json({ success: true, data: { financialYears } });
     if (!financialYears.includes(financialYear)) return res.status(400).json({ success: false, message: 'Select a financial year available for this company' });
 
-    const [companyResult, totalsResult, processesResult, controlsResult] = await Promise.all([
+    const [companyResult, totalsResult, keyControlValuesResult, processesResult, riskHeatValuesResult, controlsResult] = await Promise.all([
       pool.query('SELECT company_name FROM companies WHERE company_identifier = $1 LIMIT 1', [companyIdentifier]),
       pool.query(`
         SELECT COUNT(*)::int AS total_controls,
@@ -7463,40 +7484,25 @@ async function getIfcReportPptxData(req, res) {
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS effective_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS deviation_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS ineffective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high')::int AS high_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium')::int AS medium_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low')::int AS low_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) NOT IN ('high','medium','low'))::int AS unclassified_risk_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) NOT IN ('high','medium','low') AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS unclassified_risk_effective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) NOT IN ('high','medium','low') AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS unclassified_risk_deviation_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) NOT IN ('high','medium','low') AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS unclassified_risk_ineffective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS high_effective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS high_deviation_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS high_ineffective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS medium_effective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS medium_deviation_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS medium_ineffective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS low_effective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS low_deviation_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low' AND LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS low_ineffective_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) IN ('preventive','preventing'))::int AS preventive_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) = 'detective')::int AS detective_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) LIKE '%corrective%')::int AS corrective_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) IN ('automated','automative'))::int AS automated_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) = 'manual')::int AS manual_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) LIKE '%semi%')::int AS semi_automated_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(key_control,''))) = 'yes' OR regexp_replace(LOWER(TRIM(COALESCE(key_control,''))), '[^a-z0-9]+', '', 'g') IN ('keycontrol','keycontrols'))::int AS key_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(key_control,''))) = 'no' OR (' ' || regexp_replace(LOWER(TRIM(COALESCE(key_control,''))), '[^a-z0-9]+', ' ', 'g') || ' ') LIKE '% non %' OR LOWER(TRIM(COALESCE(key_control,''))) LIKE '%non key%' OR regexp_replace(LOWER(TRIM(COALESCE(key_control,''))), '[^a-z0-9]+', '', 'g') LIKE 'nonkey%')::int AS non_key_count
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) LIKE '%semi%')::int AS semi_automated_count
         FROM control_forms WHERE company_identifier = $1 AND TRIM(COALESCE(financial_year,'')) = $2`, [companyIdentifier, financialYear]),
+      pool.query(`
+        SELECT key_control
+        FROM control_forms
+        WHERE company_identifier = $1
+          AND TRIM(COALESCE(financial_year,'')) = $2
+      `, [companyIdentifier, financialYear]),
       pool.query(`SELECT TRIM(cf.business_process) AS business_process,
           MAX(NULLIF(TRIM(bp_code.business_process_code), '')) AS business_process_code,
           COUNT(*)::int AS total_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'effective')::int AS effective_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'accepted under deviation')::int AS deviation_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS ineffective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'high')::int AS high_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'medium')::int AS medium_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(risk_heat,''))) = 'low')::int AS low_count
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS ineffective_count
         FROM control_forms cf
         LEFT JOIN LATERAL (
           SELECT bp.business_process_code
@@ -7512,6 +7518,11 @@ async function getIfcReportPptxData(req, res) {
           AND NULLIF(TRIM(cf.business_process),'') IS NOT NULL
         GROUP BY TRIM(cf.business_process) ORDER BY total_count DESC, business_process ASC`, [companyIdentifier, financialYear]),
       pool.query(`
+        SELECT TRIM(business_process) AS business_process, risk_heat, control_design_conclusion
+        FROM control_forms
+        WHERE company_identifier = $1 AND TRIM(COALESCE(financial_year,'')) = $2
+      `, [companyIdentifier, financialYear]),
+      pool.query(`
         SELECT cf.form_id, TRIM(cf.business_process) AS business_process,
           cf.control_number, cf.area, cf.sub_process,
           cf.standard_control_description, cf.design_deficiency_desc,
@@ -7520,35 +7531,61 @@ async function getIfcReportPptxData(req, res) {
         FROM control_forms cf
         WHERE cf.company_identifier = $1
           AND TRIM(COALESCE(cf.financial_year,'')) = $2
-          AND LOWER(TRIM(COALESCE(cf.status,''))) = 'approved'
           AND LOWER(TRIM(COALESCE(cf.control_design_conclusion,''))) IN ('not effective','accepted under deviation','effective')
         ORDER BY TRIM(cf.business_process), cf.control_number NULLS LAST, cf.form_id
       `, [companyIdentifier, financialYear]),
     ]);
-    const totals = totalsResult.rows[0] || {};
-    const processes = processesResult.rows.map((row) => ({
-      ...row,
-      business_process_code: String(row.business_process_code || '').trim(),
-      total_count: Number(row.total_count || 0),
-      effective_count: Number(row.effective_count || 0),
-      deviation_count: Number(row.deviation_count || 0),
-      ineffective_count: Number(row.ineffective_count || 0),
-      high_count: Number(row.high_count || 0),
-      medium_count: Number(row.medium_count || 0),
-      low_count: Number(row.low_count || 0),
-    }));
+    const totals = { ...(totalsResult.rows[0] || {}), key_count: 0, non_key_count: 0 };
+    const riskCategoryKeys = { high: 'high', medium: 'medium', low: 'low', unclassified: 'unclassified_risk' };
+    const riskOutcomeKeys = {
+      effective: 'effective',
+      'accepted under deviation': 'deviation',
+      'not effective': 'ineffective',
+    };
+    const riskCountsByProcess = new Map();
+    for (const categoryKey of Object.values(riskCategoryKeys)) {
+      totals[`${categoryKey}_count`] = 0;
+      for (const outcomeKey of Object.values(riskOutcomeKeys)) {
+        totals[`${categoryKey}_${outcomeKey}_count`] = 0;
+      }
+    }
+    for (const row of riskHeatValuesResult.rows) {
+      const category = classifyRiskHeatValue(row.risk_heat);
+      const categoryKey = riskCategoryKeys[category];
+      const outcome = riskOutcomeKeys[String(row.control_design_conclusion || '').trim().toLowerCase()];
+      totals[`${categoryKey}_count`] += 1;
+      if (outcome) totals[`${categoryKey}_${outcome}_count`] += 1;
+
+      const businessProcess = String(row.business_process || '').trim();
+      if (businessProcess) {
+        const processCounts = riskCountsByProcess.get(businessProcess) || { high_count: 0, medium_count: 0, low_count: 0 };
+        if (category !== 'unclassified') processCounts[`${category}_count`] += 1;
+        riskCountsByProcess.set(businessProcess, processCounts);
+      }
+    }
+    for (const row of keyControlValuesResult.rows) {
+      const keyClass = classifyKeyControlValue(row.key_control);
+      if (keyClass === 'key') totals.key_count += 1;
+      else if (keyClass === 'nonKey') totals.non_key_count += 1;
+    }
+    const processes = processesResult.rows.map((row) => {
+      const riskCounts = riskCountsByProcess.get(String(row.business_process || '').trim()) || {};
+      return {
+        ...row,
+        business_process_code: String(row.business_process_code || '').trim(),
+        total_count: Number(row.total_count || 0),
+        effective_count: Number(row.effective_count || 0),
+        deviation_count: Number(row.deviation_count || 0),
+        ineffective_count: Number(row.ineffective_count || 0),
+        high_count: Number(riskCounts.high_count || 0),
+        medium_count: Number(riskCounts.medium_count || 0),
+        low_count: Number(riskCounts.low_count || 0),
+      };
+    });
 
     const candidateFormIds = controlsResult.rows.map((row) => row.form_id).filter(Boolean);
-    const [auditResult, responseResult] = candidateFormIds.length > 0
-      ? await Promise.all([
-          pool.query(`
-            SELECT form_id, action, timestamp
-            FROM audit_logs_racm
-            WHERE form_id = ANY($1::text[])
-              AND action IN ('RACM Approved - Not Effective', 'RACM Approved - Effective')
-            ORDER BY timestamp ASC NULLS LAST, id ASC
-          `, [candidateFormIds]),
-          pool.query(`
+    const responseResult = candidateFormIds.length > 0
+      ? await pool.query(`
             SELECT dr.form_id,
               drs.submission_type,
               drs.explaination,
@@ -7567,35 +7604,17 @@ async function getIfcReportPptxData(req, res) {
             WHERE dr.form_id = ANY($1::text[])
             GROUP BY dr.form_id, drs.submission_type, drs.explaination,
               drs.due_date, drs.concerned_person, drs.submitted_at
-          `, [candidateFormIds]),
-        ])
-      : [{ rows: [] }, { rows: [] }];
-    const auditByFormId = new Map();
-    for (const row of auditResult.rows) {
-      const events = auditByFormId.get(row.form_id) || [];
-      events.push(row);
-      auditByFormId.set(row.form_id, events);
-    }
+          `, [candidateFormIds])
+      : { rows: [] };
     const responseByFormId = new Map(responseResult.rows.map((row) => [row.form_id, row]));
     const observationControls = [];
     for (const row of controlsResult.rows) {
       const conclusion = String(row.control_design_conclusion || '').trim().toLowerCase();
-      const response = responseByFormId.get(row.form_id) || null;
-      let recoveredFromIneffective = false;
-      if (conclusion === 'effective' && response && ['mitigation_plan', 'compensatory_racm'].includes(String(response.submission_type || '').toLowerCase())) {
-        const events = auditByFormId.get(row.form_id) || [];
-        const latestIneffective = events.filter((event) => event.action === 'RACM Approved - Not Effective').at(-1);
-        const latestEffective = events.filter((event) => event.action === 'RACM Approved - Effective').at(-1);
-        const submittedAt = response.submitted_at ? new Date(response.submitted_at).getTime() : NaN;
-        const ineffectiveAt = latestIneffective?.timestamp ? new Date(latestIneffective.timestamp).getTime() : NaN;
-        const effectiveAt = latestEffective?.timestamp ? new Date(latestEffective.timestamp).getTime() : NaN;
-        recoveredFromIneffective = Number.isFinite(submittedAt)
-          && Number.isFinite(ineffectiveAt)
-          && Number.isFinite(effectiveAt)
-          && submittedAt > ineffectiveAt
-          && effectiveAt > submittedAt;
-      }
-      if (conclusion === 'effective' && !recoveredFromIneffective) continue;
+      const storedResponse = responseByFormId.get(row.form_id) || null;
+      const responseType = String(storedResponse?.submission_type || '').trim().toLowerCase();
+      const hasMitigationOrCompensatoryPlan = ['mitigation_plan', 'compensatory_racm'].includes(responseType);
+      if (conclusion === 'effective' && !hasMitigationOrCompensatoryPlan) continue;
+      const response = hasMitigationOrCompensatoryPlan ? storedResponse : null;
 
       const attachments = [];
       if (response && String(response.submission_type || '').toLowerCase() === 'compensatory_racm') {
@@ -7677,6 +7696,7 @@ module.exports = {
   getKeyManualAiInsightsAvailability,
   getKeyManualAiInsightsJob,
   enqueueKeyManualAiInsightsJob,
+  runNextKeyManualInsightJob,
   getKeyManualReport,
   listKeyManualControls,
   getKeyManualAiInsightsRun,
