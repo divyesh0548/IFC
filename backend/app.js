@@ -36,8 +36,9 @@ function logScheduledJobError(jobName, error) {
 const app = express();
 const PORT = process.env.PORT;
 
-const allowedOrigins = (process.env.VITE_FRONTEND_URL || '')
-  .split(',')
+const allowedOrigins = [process.env.FRONTEND_URL, process.env.VITE_FRONTEND_URL]
+  .filter(Boolean)
+  .flatMap((origins) => origins.split(','))
   .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
