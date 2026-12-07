@@ -21,7 +21,9 @@ async function run({
     control_owner: email,
     assigned_to_coordinator: assignedToCoordinator,
     coordinator_assigned_by: coordinatorEmail,
+    control_owner_emp_name: 'Process Owner Name',
     coordinator_emp_name: 'Coordinator Name',
+    financial_year: '2026-27',
     ineffective_reminder_sent_count: count,
   };
   const client = {
@@ -75,10 +77,24 @@ test('empty process owner falls back to the assigned coordinator and keeps norma
   assert.deepEqual(result.events, ['send', 'normal', 'release']);
 });
 
-test('a configured process owner remains the recipient even when coordinator assignment is enabled', async () => {
+test('coordinator assignment takes priority over the process owner for reminders', async () => {
   const result = await run({ assignedToCoordinator: true });
 
+  assert.equal(result.message.to, 'coordinator@example.test');
+  assert.match(result.message.text, /Dear Coordinator Name/);
+});
+
+test('process owner receives the reminder when the RACM is not assigned to a coordinator', async () => {
+  const result = await run({ assignedToCoordinator: false });
+
   assert.equal(result.message.to, 'owner@example.test');
+});
+
+test('an invalid assigned coordinator address falls back to a valid process owner', async () => {
+  const result = await run({ assignedToCoordinator: true, coordinatorEmail: 'invalid-address' });
+
+  assert.equal(result.message.to, 'owner@example.test');
+  assert.match(result.message.text, /Dear Process Owner Name/);
 });
 
 test('next reminder is final and explains the configured deadline and Failed result', async () => {

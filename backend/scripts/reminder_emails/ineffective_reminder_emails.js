@@ -61,7 +61,7 @@ async function fetchFormsDueForIneffectiveReminder(client, trackingReady = true)
       coordinator_u.emp_name AS coordinator_emp_name,
       cf.standard_control_description,
       cf.business_process,
-      cf.financial_year,
+      cf.financial_year AS financial_year,
       cf.ineffective_due_date,
       cf.design_deficiency_desc,
       c.company_name
@@ -88,6 +88,10 @@ async function fetchFormsDueForIneffectiveReminder(client, trackingReady = true)
       AND cf.ineffective_due_date IS NOT NULL
       AND ${IST_CURRENT_DATE_SQL} >= cf.ineffective_due_date
       AND ${reminderDueSql}
+    ORDER BY
+      COALESCE(cf.assigned_to_coordinator, FALSE) DESC,
+      cf.ineffective_due_date ASC,
+      cf.form_id ASC
   `;
   const result = await client.query(query);
   return result.rows;
@@ -133,13 +137,18 @@ async function runIneffectiveReminderEmails() {
 
     for (const form of forms) {
       const processOwnerEmail = String(form.control_owner || '').trim();
-      const coordinatorAssigned = !processOwnerEmail && isCoordinatorAssignedRacm(form);
-      const to = coordinatorAssigned
-        ? String(form.coordinator_assigned_by || '').trim()
-        : processOwnerEmail;
+      const coordinatorAssignment = isCoordinatorAssignedRacm(form);
+      const assignedCoordinatorEmail = String(form.coordinator_assigned_by || '').trim();
+      const coordinatorAssigned = coordinatorAssignment && isValidEmail(assignedCoordinatorEmail);
+      const to = coordinatorAssigned ? assignedCoordinatorEmail : processOwnerEmail;
+      if (coordinatorAssignment && !coordinatorAssigned && isValidEmail(processOwnerEmail)) {
+        console.warn(
+          `[ineffective_reminder_emails] Invalid assigned coordinator address for form_id=${form.form_id}; falling back to process owner ${processOwnerEmail}.`
+        );
+      }
 
       if (!isValidEmail(to)) {
-        console.warn(`[ineffective_reminder_emails] Invalid owner address for form_id=${form.form_id}; no reminder counted.`);
+        console.warn(`[ineffective_reminder_emails] Invalid reminder recipient for form_id=${form.form_id}; no reminder counted.`);
         continue;
       }
 

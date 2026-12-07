@@ -1,0 +1,10 @@
+{
+  "name": "ifc-explainer", "version": "1.0.0", "private": true, "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "render": "node scripts/render.mjs",
+    "preview:render": "remotion render src/index.jsx IFCExplainer out/IFC-silent-preview.mp4 --codec=h264 --concurrency=2 --scale=0.5",
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {"@remotion/cli":"4.0.528","remotion":"4.0.528","react":"18.3.1","react-dom":"18.3.1"}
+}

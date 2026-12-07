@@ -1,0 +1,328 @@
+{
+  "fps": 30,
+  "durationInFrames": 8427,
+  "hasAudio": true,
+  "hasMusic": true,
+  "voice": "am_michael",
+  "speed": 1.2758084353741495,
+  "scenes": [
+    {
+      "startFrame": 0,
+      "durationInFrames": 668,
+      "cues": [
+        {
+          "text": "Every organization carries out numerous financial transactions, from purchasing goods and paying employees to recording revenue and preparing financial statements.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 301
+        },
+        {
+          "text": "But how does an organization ensure that these transactions are accurate, authorized and reliable?",
+          "beat": 1,
+          "startFrame": 313,
+          "endFrame": 481
+        },
+        {
+          "text": "The answer lies in Internal Financial Controls, commonly known as IFC.",
+          "beat": 2,
+          "startFrame": 493,
+          "endFrame": 636
+        }
+      ]
+    },
+    {
+      "startFrame": 668,
+      "durationInFrames": 888,
+      "cues": [
+        {
+          "text": "Internal Financial Controls are the policies, procedures and checks established by an organization to ensure that its business operates in a systematic and reliable manner.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 317
+        },
+        {
+          "text": "These controls help protect company assets, prevent and detect fraud and errors, maintain accurate accounting records, and ensure reliable financial reporting.",
+          "beat": 1,
+          "startFrame": 329,
+          "endFrame": 617
+        },
+        {
+          "text": "In India, the Companies Act, 2013, provides the statutory basis for reporting on internal financial controls.",
+          "beat": 2,
+          "startFrame": 629,
+          "endFrame": 856
+        }
+      ]
+    },
+    {
+      "startFrame": 1556,
+      "durationInFrames": 992,
+      "cues": [
+        {
+          "text": "Imagine a company purchasing goods from a supplier.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 113
+        },
+        {
+          "text": "Before making a payment, the purchase order, goods received and supplier invoice are verified.",
+          "beat": 1,
+          "startFrame": 125,
+          "endFrame": 294
+        },
+        {
+          "text": "An authorized person then approves the payment.",
+          "beat": 1,
+          "startFrame": 301,
+          "endFrame": 392
+        },
+        {
+          "text": "These checks help prevent incorrect payments, duplicate payments and unauthorized transactions.",
+          "beat": 2,
+          "startFrame": 404,
+          "endFrame": 572
+        },
+        {
+          "text": "While purchasing goods is a business process, the verification and approval activities are controls within that process.",
+          "beat": 3,
+          "startFrame": 584,
+          "endFrame": 799
+        },
+        {
+          "text": "This is a simple example of how IFC works in everyday business operations.",
+          "beat": 4,
+          "startFrame": 811,
+          "endFrame": 960
+        }
+      ]
+    },
+    {
+      "startFrame": 2548,
+      "durationInFrames": 1268,
+      "cues": [
+        {
+          "text": "An effective internal control system consists of five key components.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 147
+        },
+        {
+          "text": "The control environment establishes organizational ethics, accountability and responsibilities.",
+          "beat": 1,
+          "startFrame": 159,
+          "endFrame": 337
+        },
+        {
+          "text": "Risk assessment identifies potential threats and financial risks.",
+          "beat": 2,
+          "startFrame": 349,
+          "endFrame": 475
+        },
+        {
+          "text": "Control activities include approvals, verifications, reconciliations and separation of responsibilities.",
+          "beat": 3,
+          "startFrame": 487,
+          "endFrame": 691
+        },
+        {
+          "text": "Information and communication ensure that relevant and accurate information reaches the right people.",
+          "beat": 4,
+          "startFrame": 703,
+          "endFrame": 885
+        },
+        {
+          "text": "And finally, monitoring ensures that controls continue to function effectively over time.",
+          "beat": 5,
+          "startFrame": 897,
+          "endFrame": 1065
+        },
+        {
+          "text": "Together, these components form the foundation of an effective internal control system.",
+          "beat": 6,
+          "startFrame": 1077,
+          "endFrame": 1236
+        }
+      ]
+    },
+    {
+      "startFrame": 3816,
+      "durationInFrames": 1091,
+      "cues": [
+        {
+          "text": "The IFC assessment begins with planning and understanding the organization's significant business processes, such as procurement, sales, payroll, inventory and financial reporting.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 352
+        },
+        {
+          "text": "The next step is identifying risks.",
+          "beat": 1,
+          "startFrame": 364,
+          "endFrame": 437
+        },
+        {
+          "text": "In simple terms, asking: what could go wrong?",
+          "beat": 1,
+          "startFrame": 444,
+          "endFrame": 534
+        },
+        {
+          "text": "Once risks are identified, relevant controls are documented and linked to the risks they address.",
+          "beat": 2,
+          "startFrame": 546,
+          "endFrame": 717
+        },
+        {
+          "text": "This relationship can be documented in a Risk and Control Matrix, commonly called an RCM.",
+          "beat": 3,
+          "startFrame": 729,
+          "endFrame": 902
+        },
+        {
+          "text": "Relevant controls within financial information systems are also considered.",
+          "beat": 4,
+          "startFrame": 914,
+          "endFrame": 1059
+        }
+      ]
+    },
+    {
+      "startFrame": 4907,
+      "durationInFrames": 1249,
+      "cues": [
+        {
+          "text": "Identifying controls is not enough.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 91
+        },
+        {
+          "text": "We must also determine whether they are effective.",
+          "beat": 0,
+          "startFrame": 98,
+          "endFrame": 188
+        },
+        {
+          "text": "This involves two important assessments.",
+          "beat": 1,
+          "startFrame": 200,
+          "endFrame": 279
+        },
+        {
+          "text": "The first is design effectiveness.",
+          "beat": 2,
+          "startFrame": 291,
+          "endFrame": 365
+        },
+        {
+          "text": "Is the control appropriately designed to prevent or detect the identified risk?",
+          "beat": 2,
+          "startFrame": 372,
+          "endFrame": 523
+        },
+        {
+          "text": "A walkthrough helps understand how a transaction moves through the process and whether the control has been implemented.",
+          "beat": 3,
+          "startFrame": 535,
+          "endFrame": 727
+        },
+        {
+          "text": "The second is operating effectiveness.",
+          "beat": 4,
+          "startFrame": 739,
+          "endFrame": 819
+        },
+        {
+          "text": "Is the control actually functioning as intended?",
+          "beat": 4,
+          "startFrame": 826,
+          "endFrame": 922
+        },
+        {
+          "text": "This is evaluated by examining evidence, reviewing selected transactions, observing activities and, where appropriate, repeating control procedures.",
+          "beat": 5,
+          "startFrame": 934,
+          "endFrame": 1217
+        }
+      ]
+    },
+    {
+      "startFrame": 6156,
+      "durationInFrames": 811,
+      "cues": [
+        {
+          "text": "If a control is missing, poorly designed or not functioning as intended, it may result in a control deficiency.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 221
+        },
+        {
+          "text": "Such deficiencies are evaluated based on their severity and potential impact on financial reporting.",
+          "beat": 1,
+          "startFrame": 233,
+          "endFrame": 427
+        },
+        {
+          "text": "Management takes appropriate corrective actions, a process known as remediation.",
+          "beat": 2,
+          "startFrame": 439,
+          "endFrame": 587
+        },
+        {
+          "text": "The improved controls are then tested to determine whether the identified weaknesses have been addressed.",
+          "beat": 3,
+          "startFrame": 599,
+          "endFrame": 779
+        }
+      ]
+    },
+    {
+      "startFrame": 6967,
+      "durationInFrames": 829,
+      "cues": [
+        {
+          "text": "Management is responsible for establishing, implementing and maintaining effective internal financial controls.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 218
+        },
+        {
+          "text": "The statutory auditor independently evaluates relevant controls over financial reporting and expresses an opinion on their adequacy and operating effectiveness, where required.",
+          "beat": 1,
+          "startFrame": 230,
+          "endFrame": 545
+        },
+        {
+          "text": "It is important to remember that internal controls provide reasonable assurance, not an absolute guarantee against errors or fraud.",
+          "beat": 2,
+          "startFrame": 557,
+          "endFrame": 797
+        }
+      ]
+    },
+    {
+      "startFrame": 7796,
+      "durationInFrames": 631,
+      "cues": [
+        {
+          "text": "Internal Financial Controls are more than just a compliance requirement.",
+          "beat": 0,
+          "startFrame": 15,
+          "endFrame": 150
+        },
+        {
+          "text": "They promote accountability, strengthen financial reliability, reduce risks and build confidence in an organization's financial information.",
+          "beat": 1,
+          "startFrame": 162,
+          "endFrame": 407
+        },
+        {
+          "text": "Effective controls lead to better governance and more reliable financial reporting.",
+          "beat": 2,
+          "startFrame": 419,
+          "endFrame": 574
+        }
+      ]
+    }
+  ]
+}

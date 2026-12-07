@@ -74,7 +74,8 @@ async function getRacmExportData(client, {
   }
 
   const formIds = records.map((record) => record._form_id);
-  const fieldsResult = await client.query(
+  const [fieldsResult, templatesResult] = await Promise.all([
+    client.query(
     `
       SELECT DISTINCT
         rtf.id AS field_id,
@@ -98,8 +99,39 @@ async function getRacmExportData(client, {
         rt.template_name, unit_name
     `,
     [formIds]
-  );
-  const customFields = fieldsResult.rows;
+    ),
+    client.query(
+      `
+        SELECT DISTINCT cf.template_id,
+          COALESCE(NULLIF(TRIM(rt.template_name), ''), 'Template ' || cf.template_id::text) AS template_name
+        FROM control_forms cf
+        LEFT JOIN racm_templates rt ON rt.id = cf.template_id
+        WHERE cf.form_id = ANY($1::text[])
+        ORDER BY template_name
+      `,
+      [formIds]
+    ),
+  ]);
+  const customFieldsByLabel = new Map();
+  for (const field of fieldsResult.rows) {
+    const label = String(field.label || field.field_key || 'Custom Field');
+    const grouped = customFieldsByLabel.get(label) || {
+      field_id: field.field_id,
+      field_ids: [],
+      field_key: field.field_key,
+      label,
+      section_key: field.section_key,
+      display_order: Number(field.display_order || 0),
+      template_names: [],
+      unit_name: field.unit_name,
+    };
+    grouped.field_ids.push(String(field.field_id));
+    if (field.template_name && !grouped.template_names.includes(field.template_name)) {
+      grouped.template_names.push(field.template_name);
+    }
+    customFieldsByLabel.set(label, grouped);
+  }
+  const customFields = [...customFieldsByLabel.values()];
   const valuesResult = await client.query(
     `
       SELECT form_id, template_field_id AS field_id, value_text
@@ -150,14 +182,11 @@ async function getRacmExportData(client, {
       };
     }),
     columns: RACM_EXPORT_COLUMNS.map(({ key, label }) => ({ key, label })),
-    customFields: customFields.map((field) => ({
-      field_id: field.field_id,
-      field_key: field.field_key,
-      label: field.label,
-      section_key: field.section_key,
-      template_name: field.template_name,
-      unit_name: field.unit_name,
-    })),
+    customFields,
+    templateInfo: {
+      count: templatesResult.rows.length,
+      templates: templatesResult.rows.map((template) => template.template_name),
+    },
   };
 }
 

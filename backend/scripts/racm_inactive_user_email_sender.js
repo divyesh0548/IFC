@@ -29,6 +29,11 @@ async function runPendingRacmInactiveUserEmails() {
       processOwnerName: row.control_owner_name || '',
       coordinatorName: row.coordinator_name || '',
       coordinatorCompanyName: row.company_name || '',
+      controlNumber: row.control_number,
+      controlDescription: row.standard_control_description,
+      subProcess: row.sub_process,
+      financialYear: row.financial_year,
+      unitName: row.unit_name,
       formId: row.form_id,
     });
     if (!payload.shouldSend) continue;

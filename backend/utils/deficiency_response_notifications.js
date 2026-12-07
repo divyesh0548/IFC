@@ -2,6 +2,7 @@ const { pool } = require('./db');
 const { sendEmail } = require('./send_email');
 const { getCcEmailsForRacm } = require('./racm_cc_recipients');
 const {
+  buildRacmDetailsSection,
   resolveDeficiencyResponseEmailFields,
 } = require('./racm_email_details');
 const { buildApproverFormDetailUrl, buildUserFormDetailUrl } = require('./racm_status_user_email');
@@ -163,10 +164,12 @@ async function notifyDeficiencyResponseSubmitted({
 
   const controlNumberText = String(form?.control_number || '').trim() || String(form?.form_id || '').trim() || 'N/A';
   const businessProcessText = String(form?.business_process || '').trim() || 'Business Process';
-  const emailSubject = `${responseTypeLabel} submitted for Control ${controlNumberText} - ${businessProcessText}`;
+  const racmDetailsBlock = buildRacmDetailsSection(form, [['Control Number', controlNumberText]]);
+  const emailSubject = `${businessProcessText} - Control ${controlNumberText} - ${responseTypeLabel} submitted for review`;
 
   let emailBody = 'Dear Approver,\n\n';
   emailBody += `A ${responseTypeLabel} has been submitted for your review.\n\n`;
+  emailBody += `${racmDetailsBlock}\n\n`;
   emailBody += `${responseDetailsBlock}\n\n`;
   emailBody += 'Please review the plan and mark RACM as effective if requirements are satisfied.\n\n';
   if (racmUrl) {
@@ -225,7 +228,7 @@ async function notifyDeficiencyResponseReviewed({
   const responseTypeLabel = isCompensatoryRacm ? 'Compensatory RACM' : 'Mitigation Plan';
   const controlNumberText = String(form?.control_number || '').trim() || String(form?.form_id || '').trim() || 'N/A';
   const businessProcessText = String(form?.business_process || '').trim() || 'Business Process';
-  const subject = `Control ${controlNumberText} - ${businessProcessText} - ${responseTypeLabel} ${statusLabel}`;
+  const subject = `${businessProcessText} - Control ${controlNumberText} - ${responseTypeLabel} ${statusLabel}`;
   const reviewDecisionText = isRejected
     ? 'Rejected'
     : (String(reviewDecision || '').trim() || '-');
@@ -236,9 +239,11 @@ async function notifyDeficiencyResponseReviewed({
     `- Review Decision: ${reviewDecisionText}`,
     `- Approver Comment: ${approverCommentText}`,
   ].join('\n');
+  const racmDetailsBlock = buildRacmDetailsSection(form, [['Control Number', controlNumberText]]);
 
   let emailBody = 'Dear User,\n\n';
   emailBody += `Your ${responseTypeLabel} has been ${isRejected ? 'rejected' : 'approved'}.\n\n`;
+  emailBody += `${racmDetailsBlock}\n\n`;
   emailBody += `${responseDetailsBlock}\n\n`;
 
   if (isRejected) {

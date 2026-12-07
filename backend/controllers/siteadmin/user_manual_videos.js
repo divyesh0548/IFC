@@ -3,6 +3,7 @@ const { prisma } = require('../../lib/prisma');
 const { uploadFileToS3, deleteFileFromS3, getPresignedUrl } = require('../../utils/s3Upload');
 
 const ROLES = {
+  welcome: 'Welcome Explainer Video',
   company_admin: 'Company Admin',
   company_co: 'Company Coordinator',
   user: 'Process Owner',
@@ -57,6 +58,7 @@ async function save(req, res) {
   if (!req.file) return res.status(400).json({ success: false, message: 'Choose an MP4 video file' });
 
   let newKey;
+  let recordSaved = false;
   try {
     const existingRows = await prisma.$queryRaw`SELECT s3_key AS "s3Key" FROM user_manual_videos WHERE role = ${role} LIMIT 1`;
     const existing = existingRows[0];
@@ -71,10 +73,17 @@ async function save(req, res) {
       RETURNING id, role, title, original_file_name AS "originalFileName", s3_key AS "s3Key", mime_type AS "mimeType", file_size AS "fileSize", uploaded_by AS "uploadedBy", created_at AS "createdAt", updated_at AS "updatedAt"
     `;
     const record = recordRows[0];
-    if (existing?.s3Key) await deleteFileFromS3(existing.s3Key);
+    recordSaved = Boolean(record);
+    if (existing?.s3Key && existing.s3Key !== record?.s3Key) {
+      try {
+        await deleteFileFromS3(existing.s3Key);
+      } catch (cleanupError) {
+        console.warn('Replaced user manual video remains in S3 and could not be removed:', cleanupError.message);
+      }
+    }
     return res.json({ success: true, video: { ...record, fileSize: Number(record.fileSize) } });
   } catch (error) {
-    if (newKey) await deleteFileFromS3(newKey).catch(() => {});
+    if (newKey && !recordSaved) await deleteFileFromS3(newKey).catch(() => {});
     console.error('Save user manual video failed:', error);
     return res.status(500).json({ success: false, message: 'Unable to save user manual video' });
   }
@@ -83,6 +92,7 @@ async function save(req, res) {
 async function remove(req, res) {
   const role = String(req.params.role || '');
   if (!ROLES[role]) return res.status(400).json({ success: false, message: 'Unsupported user type' });
+  if (role === 'welcome') return res.status(400).json({ success: false, message: 'The shared welcome explainer cannot be removed; upload a replacement instead' });
   try {
     const existingRows = await prisma.$queryRaw`SELECT s3_key AS "s3Key" FROM user_manual_videos WHERE role = ${role} LIMIT 1`;
     const existing = existingRows[0];
@@ -114,4 +124,36 @@ async function forCurrentUser(req, res) {
   }
 }
 
-module.exports = { list, save, remove, handleUpload, forCurrentUser };
+async function welcomeVideo(_req, res) {
+  try {
+    const videoRows = await prisma.$queryRaw`SELECT title, s3_key AS "s3Key", mime_type AS "mimeType", file_size AS "fileSize", updated_at AS "updatedAt" FROM user_manual_videos WHERE role = 'welcome' LIMIT 1`;
+    const video = videoRows[0];
+    if (!video) return res.status(404).json({ success: false, message: 'The introductory video is not available yet' });
+
+    const safeTitle = String(video.title || 'IFC Welcome Video').replace(/["\\\r\n]/g, '');
+    const viewUrl = await getPresignedUrl(video.s3Key, 3600, {
+      responseContentType: video.mimeType || 'video/mp4',
+      responseContentDisposition: `inline; filename="${safeTitle}.mp4"`,
+    });
+    const downloadUrl = await getPresignedUrl(video.s3Key, 3600, {
+      responseContentType: video.mimeType || 'video/mp4',
+      responseContentDisposition: `attachment; filename="${safeTitle}.mp4"`,
+    });
+
+    return res.json({
+      success: true,
+      video: {
+        title: video.title || 'IFC Welcome Video',
+        fileSize: Number(video.fileSize),
+        uploadedAt: video.updatedAt,
+        viewUrl,
+        downloadUrl,
+      },
+    });
+  } catch (error) {
+    console.error('Get welcome video failed:', error);
+    return res.status(500).json({ success: false, message: 'Unable to load the introductory video' });
+  }
+}
+
+module.exports = { list, save, remove, handleUpload, forCurrentUser, welcomeVideo };

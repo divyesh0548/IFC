@@ -87,6 +87,7 @@ async function fetchFormsDueForReminder(client) {
       cf.control_number,
       cf.standard_control_description,
       cf.business_process,
+      cf.financial_year AS financial_year,
       cf.due_date,
       cf.reminder_frequency,
       COALESCE(cr.reminder_sent_count, 0) AS reminder_sent_count,
@@ -120,6 +121,10 @@ async function fetchFormsDueForReminder(client) {
           ${REMINDER_DATETIME_DUE_SQL}
         )
       )
+    ORDER BY
+      COALESCE(cf.assigned_to_coordinator, FALSE) DESC,
+      cf.due_date ASC,
+      cf.form_id ASC
   `;
   const result = await client.query(query);
   return result.rows;
@@ -128,15 +133,21 @@ async function fetchFormsDueForReminder(client) {
 /**
  * Build reminder email body.
  */
-function buildReminderEmailBody(form, { finalReminder = false, autoFailureEnabled = true } = {}) {
+function buildReminderEmailBody(
+  form,
+  {
+    finalReminder = false,
+    autoFailureEnabled = true,
+    coordinatorAssigned = isCoordinatorAssignedRacm(form),
+  } = {}
+) {
   const dueStr = formatDueDateForEmail(form.due_date);
   const companyName = String(form.company_name || '').trim();
   const controlNumberText = String(form.control_number || '').trim() || String(form.form_id || '').trim() || 'N/A';
-  const isCoordinatorAssigned = isCoordinatorAssignedRacm(form);
-  const ownerSalutation = isCoordinatorAssigned
+  const ownerSalutation = coordinatorAssigned
     ? (String(form.coordinator_emp_name || '').trim() || 'Coordinator')
     : (String(form.control_owner_emp_name || '').trim() || 'Process Owner');
-  const formUrl = isCoordinatorAssigned
+  const formUrl = coordinatorAssigned
     ? buildCoordinatorFormDetailUrl(form.form_id)
     : buildUserFormDetailUrl(form.form_id);
   const opening = finalReminder
@@ -176,10 +187,16 @@ async function runReminderEmails() {
     const autoFailureEnabled = await hasAutomaticFailureSchema(client);
 
     for (const form of forms) {
-      const isCoordinatorAssigned = isCoordinatorAssignedRacm(form);
-      const to = isCoordinatorAssigned
-        ? String(form.coordinator_assigned_by || '').trim()
-        : String(form.control_owner || '').trim();
+      const coordinatorAssignment = isCoordinatorAssignedRacm(form);
+      const coordinatorEmail = String(form.coordinator_assigned_by || '').trim();
+      const processOwnerEmail = String(form.control_owner || '').trim();
+      const coordinatorAssigned = coordinatorAssignment && isValidEmail(coordinatorEmail);
+      const to = coordinatorAssigned ? coordinatorEmail : processOwnerEmail;
+      if (coordinatorAssignment && !coordinatorAssigned && isValidEmail(processOwnerEmail)) {
+        console.warn(
+          `[reminder_emails] Invalid assigned coordinator address for form_id=${form.form_id}; falling back to process owner ${processOwnerEmail}.`
+        );
+      }
 
       const sentCount = Number(form.reminder_sent_count) || 0;
       const isFinalReminder = sentCount >= getReminderFinalAfter();
@@ -190,7 +207,7 @@ async function runReminderEmails() {
       if (!isValidEmail(to)) {
         const updatedAt = await updateReminderDatetime(client, form.form_id, form.reminder_frequency);
         console.warn(
-          `[reminder_emails] form_id=${form.form_id} has invalid/empty control_owner "${to}", skipped email, updated reminder_datetime to ${
+          `[reminder_emails] form_id=${form.form_id} has invalid/empty reminder recipient "${to}", skipped email, updated reminder_datetime to ${
             formatReminderTimestampForLog(updatedAt) || 'null'
           }`
         );
@@ -200,7 +217,11 @@ async function runReminderEmails() {
       const subject = isFinalReminder
         ? `Final reminder - Control ${controlNumberText} - ${businessProcessText} submission pending`
         : `Reminder - Control ${controlNumberText} - ${businessProcessText} submission pending`;
-      const text = buildReminderEmailBody(form, { finalReminder: isFinalReminder, autoFailureEnabled });
+      const text = buildReminderEmailBody(form, {
+        finalReminder: isFinalReminder,
+        autoFailureEnabled,
+        coordinatorAssigned,
+      });
 
       const ccEmails = await getCcEmailsForRacm({
         companyIdentifier: form.company_identifier,

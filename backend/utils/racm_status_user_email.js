@@ -78,6 +78,9 @@ function buildRacmActiveUserEmail({
   coordinatorCompanyName,
   dueDate,
   formId,
+  controlNumber,
+  financialYear,
+  unitName,
   customTemplate,
 }) {
   const recipientName = processOwnerName || 'Process Owner';
@@ -86,6 +89,11 @@ function buildRacmActiveUserEmail({
   const formUrl = buildUserFormDetailUrl(formId);
   const portalUrl = getPortalBaseUrl();
   const racmLink = formUrl || portalUrl || '';
+  const assignmentDetails = [
+    controlNumber ? `Control number: ${controlNumber}` : '',
+    unitName ? `Unit: ${unitName}` : '',
+    financialYear ? `Financial year: ${financialYear}` : '',
+  ].filter(Boolean).join('\n');
 
   if (customTemplate && (customTemplate.email_subject || customTemplate.email_body)) {
     const vars = {
@@ -94,6 +102,9 @@ function buildRacmActiveUserEmail({
       formattedDueDate,
       racmLink,
       coordinatorCompanyName: coordinatorCompanyDisplayName,
+      controlNumber: controlNumber || '',
+      financialYear: financialYear || '',
+      unitName: unitName || '',
     };
     return {
       shouldSend: true,
@@ -103,7 +114,7 @@ function buildRacmActiveUserEmail({
       text: insertOwnershipChangeNote(
         customTemplate.email_body
           ? replaceTemplateVariables(customTemplate.email_body, vars)
-          : buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName })
+          : buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName, assignmentDetails })
       ),
     };
   }
@@ -111,16 +122,17 @@ function buildRacmActiveUserEmail({
   return {
     shouldSend: true,
     subject: `Your IFC testing for ${businessProcess || 'your assignment'} is ready`,
-    text: insertOwnershipChangeNote(buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName })),
+    text: insertOwnershipChangeNote(buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName, assignmentDetails })),
   };
 }
 
-function buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName }) {
+function buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName, assignmentDetails }) {
   return `Hi ${recipientName},
 
 Hope you're having a good week!
 
 I'm reaching out because your Internal Financial Controls assignment for ${businessProcess || 'your business process'} is now ready in the system. Nothing complicated; we just need your help to keep things moving.
+${assignmentDetails ? `\n${assignmentDetails}\n` : ''}
 
 Here's what we need from you:
 

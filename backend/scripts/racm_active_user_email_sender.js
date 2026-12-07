@@ -33,6 +33,9 @@ async function runPendingRacmActiveUserEmails() {
       coordinatorCompanyName: row.company_name || '',
       dueDate: row.due_date,
       formId: row.form_id,
+      controlNumber: row.control_number,
+      financialYear: row.financial_year,
+      unitName: row.unit_name,
       customTemplate,
     });
     if (!payload.shouldSend) continue;

@@ -29,6 +29,7 @@ const {
 } = require('../../utils/controls_reminder');
 const { utcTs } = require('../../utils/sqlUtcTimestamps');
 const { buildApproverFormDetailUrl } = require('../../utils/racm_status_user_email');
+const { buildRacmDetailsSection } = require('../../utils/racm_email_details');
 
 function isValidEmail(value) {
   const email = String(value || '').trim();
@@ -42,6 +43,8 @@ async function fetchFormsDueForDeficiencyReviewReminder(client) {
   const query = `
     SELECT
       cf.form_id,
+      cf.company_identifier,
+      cf.unit_id,
       cf.control_number,
       cf.standard_control_description,
       cf.business_process,
@@ -126,10 +129,16 @@ function buildDeficiencyReviewReminderEmailBody(form) {
     responseDetailLines.push(`- Due Date: ${formatDueDateForEmail(form.deficiency_due_date)}`);
   }
   const responseDetailsBlock = responseDetailLines.join('\n');
+  const racmDetailsBlock = buildRacmDetailsSection(form, [
+    ['Control Number', form.control_number || form.form_id],
+    ['Review Due Date', formatDueDateForEmail(form.deficiency_review_due_date)],
+  ]);
 
   return `Dear ${approverSalutation},
 
 This is a reminder that a ${responseTypeLabel} is pending for your review.
+
+${racmDetailsBlock}
 
 ${responseDetailsBlock}
 
@@ -165,7 +174,7 @@ async function runDeficiencyReviewReminderEmails() {
       const controlNumberText = String(form.control_number || '').trim() || String(form.form_id || '').trim() || 'N/A';
       const businessProcessText = String(form.business_process || '').trim() || 'Business Process';
       const responseTypeLabel = getResponseTypeLabel(form.response_type);
-      const subject = `Reminder: Control ${controlNumberText} - ${businessProcessText} - ${responseTypeLabel} awaiting review`;
+      const subject = `Reminder: ${businessProcessText} - Control ${controlNumberText} - ${responseTypeLabel} awaiting review`;
       const text = buildDeficiencyReviewReminderEmailBody(form);
 
       const ccEmails = await getCcEmailsForRacm({

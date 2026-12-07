@@ -1602,13 +1602,28 @@ async function getIfcReport(req, res) {
 async function getIfcReportExportUnits(req, res) {
   const companyIdentifier = String(req.user?.company_identifier || '').trim();
   try {
-    const unitId = String(req.query.unit_id || '').trim();
+    const unitIds = [...new Set((Array.isArray(req.query.unit_id) ? req.query.unit_id : [req.query.unit_id])
+      .map((value) => String(value || '').trim()).filter(Boolean))];
     const result = await pool.query(`SELECT c.company_name, cum.company_identifier, cum.unit_id, cum.unit_name FROM company_unit_master cum LEFT JOIN companies c ON c.company_identifier = cum.company_identifier WHERE cum.company_identifier = $1 ORDER BY cum.unit_name, cum.unit_id`, [companyIdentifier]);
     const units = result.rows;
     let filters = { financialYears: [], businessProcesses: [] };
-    if (unitId && units.some((unit) => String(unit.unit_id).trim() === unitId)) {
-      const values = await pool.query(`SELECT DISTINCT TRIM(financial_year) AS financial_year, TRIM(business_process) AS business_process FROM control_forms WHERE company_identifier = $1 AND unit_id = $2 AND LOWER(TRIM(COALESCE(status,''))) = 'approved' ORDER BY 1,2`, [companyIdentifier, unitId]);
-      filters = { financialYears: [...new Set(values.rows.map((row) => row.financial_year).filter(Boolean))], businessProcesses: [...new Set(values.rows.map((row) => row.business_process).filter(Boolean))] };
+    const companyUnitIds = new Set(units.map((unit) => String(unit.unit_id || '').trim()));
+    if (unitIds.length && unitIds.every((unitId) => companyUnitIds.has(unitId))) {
+      const financialYear = String(req.query.financial_year || '').trim();
+      const values = await pool.query(`
+        SELECT DISTINCT TRIM(financial_year) AS financial_year,
+          TRIM(business_process) AS business_process
+        FROM control_forms
+        WHERE company_identifier = $1 AND TRIM(COALESCE(unit_id, '')) = ANY($2::text[])
+          AND NULLIF(TRIM(financial_year), '') IS NOT NULL
+          AND NULLIF(TRIM(business_process), '') IS NOT NULL
+          AND ($3 = '' OR TRIM(financial_year) = $3)
+        ORDER BY 1, 2
+      `, [companyIdentifier, unitIds, financialYear]);
+      filters = {
+        financialYears: [...new Set(values.rows.map((row) => row.financial_year).filter(Boolean))],
+        businessProcesses: [...new Set(values.rows.map((row) => row.business_process).filter(Boolean))],
+      };
     }
     return res.json({ success: true, data: { units, ...filters } });
   } catch (error) {
@@ -1619,16 +1634,22 @@ async function getIfcReportExportUnits(req, res) {
 
 async function exportIfcReportRacms(req, res) {
   const companyIdentifier = String(req.user?.company_identifier || '').trim();
-  const unitId = String(req.query.unit_id || '').trim();
+  const unitIds = [...new Set((Array.isArray(req.query.unit_id) ? req.query.unit_id : [req.query.unit_id])
+    .map((value) => String(value || '').trim()).filter(Boolean))];
   const financialYear = String(req.query.financial_year || '').trim();
   const businessProcess = String(req.query.business_process || '').trim();
-  if (!unitId || !financialYear) return res.status(400).json({ success: false, message: 'Unit and financial year are required' });
+  const includeAll = String(req.query.include_all || '').trim().toLowerCase() === 'true';
+  if (!unitIds.length || !financialYear || !businessProcess) {
+    return res.status(400).json({ success: false, message: 'Unit, financial year, and business process are required' });
+  }
   try {
-    const unit = await pool.query('SELECT 1 FROM company_unit_master WHERE company_identifier = $1 AND unit_id = $2 LIMIT 1', [companyIdentifier, unitId]);
-    if (!unit.rowCount) return res.status(403).json({ success: false, message: 'Unit is outside your company' });
+    const units = await pool.query('SELECT unit_id FROM company_unit_master WHERE company_identifier = $1 AND unit_id = ANY($2::text[])', [companyIdentifier, unitIds]);
+    const companyUnitIds = new Set(units.rows.map((unit) => String(unit.unit_id || '').trim()));
+    if (unitIds.some((unitId) => !companyUnitIds.has(unitId))) return res.status(403).json({ success: false, message: 'One or more units are outside your company' });
     const data = await getRacmExportData(pool, {
-      whereSql: `cf.company_identifier = $1 AND NULLIF(TRIM(cf.unit_id), '') = $2 AND TRIM(COALESCE(cf.financial_year, '')) = $3 ${businessProcess ? "AND TRIM(COALESCE(cf.business_process, '')) = $4" : ''}`,
-      queryParams: businessProcess ? [companyIdentifier, unitId, financialYear, businessProcess] : [companyIdentifier, unitId, financialYear],
+      whereSql: `cf.company_identifier = $1 AND TRIM(COALESCE(cf.unit_id, '')) = ANY($2::text[]) AND TRIM(COALESCE(cf.financial_year, '')) = $3 AND TRIM(COALESCE(cf.business_process, '')) = $4`,
+      queryParams: [companyIdentifier, unitIds, financialYear, businessProcess],
+      includeAll,
     });
     return res.json({ success: true, data });
   } catch (error) {

@@ -12,4 +12,5 @@ Chnage the color of graphs with SNT colors.
 Whether to include AI insights into reports? Because they are too long and not suitable for reports.
 
 
-Provide excel export option in approver account too.
+
+Save the creator (company admin or coordinator) in the user's metadata.

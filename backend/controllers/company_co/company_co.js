@@ -2264,24 +2264,6 @@ function getUnitMappingRoleConfig(role) {
   return getUnitResponsibilityConfig(role);
 }
 
-function buildUnitAssignmentNotificationEmail({ roleLabel, unitName, companyName }) {
-  const safeRoleLabel = String(roleLabel || 'User').trim();
-  const safeUnitName = String(unitName || 'the specified').trim();
-  const safeCompanyName = String(companyName || 'your').trim();
-
-  return {
-    subject: `Unit Assignment Notification - ${safeCompanyName}`,
-    text: `Dear Sir/Madam,
-
-This is to formally inform you that you have been assigned as a ${safeRoleLabel} to the ${safeUnitName} unit for the company ${safeCompanyName}.
-
-You are requested to take note of this assignment and proceed with your responsibilities accordingly.
-
-Regards,
-${safeCompanyName}`,
-  };
-}
-
 async function createUnitMappedPrivilegedUser(client, coordinator, payload = {}, role) {
   getPasswordPepper();
 
@@ -5047,31 +5029,6 @@ async function updateUnitAssignment(req, res) {
 
     await client.query('COMMIT');
 
-    try {
-      const companyResult = await pool.query(
-        `
-          SELECT company_name
-          FROM companies
-          WHERE company_identifier = $1
-          LIMIT 1
-        `,
-        [companyIdentifier]
-      );
-
-      const emailPayload = buildUnitAssignmentNotificationEmail({
-        roleLabel: config.roleLabel,
-        unitName: unitResult.rows[0]?.unit_name || unitId,
-        companyName: companyResult.rows[0]?.company_name || companyIdentifier,
-      });
-
-      const emailSent = await sendEmail(emailId, emailPayload.subject, emailPayload.text);
-      if (!emailSent) {
-        console.warn(`Warning: failed to send unit assignment email to ${emailId}`);
-      }
-    } catch (emailError) {
-      console.error('Unit assignment notification email error:', emailError);
-    }
-
     return res.status(200).json({
       success: true,
       message: `${config.roleLabel} assigned successfully`,
@@ -7419,25 +7376,31 @@ async function exportIfcReportRacms(req, res) {
   try {
     const companyIdentifier = String(req.user?.company_identifier || '').trim();
     const coordinatorEmail = normalizeEmail(req.user?.email_id);
-    const includeAll = String(req.query.include_all || '').trim().toLowerCase() === 'true';
-    const unitId = String(req.query.unit_id || '').trim();
+    const unitIds = [...new Set((Array.isArray(req.query.unit_id) ? req.query.unit_id : [req.query.unit_id])
+      .map((value) => String(value || '').trim()).filter(Boolean))];
     const financialYear = String(req.query.financial_year || '').trim();
     const businessProcess = String(req.query.business_process || '').trim();
-    if (!unitId) {
+    const includeAll = String(req.query.include_all || '').trim().toLowerCase() === 'true';
+    if (!unitIds.length) {
       return res.status(400).json({ success: false, message: 'A unit is required for export' });
+    }
+    if (!financialYear) {
+      return res.status(400).json({ success: false, message: 'Financial year is required for export' });
+    }
+    if (!businessProcess) {
+      return res.status(400).json({ success: false, message: 'Business process is required for export' });
     }
 
     const units = await getCoordinatorMappedUnits(companyIdentifier, coordinatorEmail);
-    const isMappedUnit = units.some((unit) => String(unit.unit_id || '').trim() === unitId);
-    if (!isMappedUnit) {
+    const mappedUnitIds = new Set(units.map((unit) => String(unit.unit_id || '').trim()));
+    if (unitIds.some((unitId) => !mappedUnitIds.has(unitId))) {
       return res.status(403).json({ success: false, message: 'You are not assigned to this unit' });
     }
 
-    if (!financialYear) return res.status(400).json({ success: false, message: 'Financial year is required' });
     const data = await getRacmExportData(pool, {
-      whereSql: `cf.company_identifier = $1 AND NULLIF(TRIM(cf.unit_id), '') = $2 AND TRIM(COALESCE(cf.financial_year, '')) = $3 ${businessProcess ? "AND TRIM(COALESCE(cf.business_process, '')) = $4" : ''}`,
-      queryParams: businessProcess ? [companyIdentifier, unitId, financialYear, businessProcess] : [companyIdentifier, unitId, financialYear],
-      includeAll: false,
+      whereSql: `cf.company_identifier = $1 AND TRIM(COALESCE(cf.unit_id, '')) = ANY($2::text[]) AND TRIM(COALESCE(cf.financial_year, '')) = $3 AND TRIM(COALESCE(cf.business_process, '')) = $4`,
+      queryParams: [companyIdentifier, unitIds, financialYear, businessProcess],
+      includeAll,
     });
 
     return res.status(200).json({ success: true, data });
@@ -7452,11 +7415,26 @@ async function getIfcReportExportUnits(req, res) {
     const companyIdentifier = String(req.user?.company_identifier || '').trim();
     const coordinatorEmail = normalizeEmail(req.user?.email_id);
     const units = await getCoordinatorMappedUnits(companyIdentifier, coordinatorEmail);
-    const unitId = String(req.query.unit_id || '').trim();
+    const unitIds = [...new Set((Array.isArray(req.query.unit_id) ? req.query.unit_id : [req.query.unit_id])
+      .map((value) => String(value || '').trim()).filter(Boolean))];
     let filters = { financialYears: [], businessProcesses: [] };
-    if (unitId && units.some((unit) => String(unit.unit_id).trim() === unitId)) {
-      const values = await pool.query(`SELECT DISTINCT TRIM(financial_year) AS financial_year, TRIM(business_process) AS business_process FROM control_forms WHERE company_identifier = $1 AND unit_id = $2 AND LOWER(TRIM(COALESCE(status,''))) = 'approved' ORDER BY 1,2`, [companyIdentifier, unitId]);
-      filters = { financialYears: [...new Set(values.rows.map((row) => row.financial_year).filter(Boolean))], businessProcesses: [...new Set(values.rows.map((row) => row.business_process).filter(Boolean))] };
+    const mappedUnitIds = new Set(units.map((unit) => String(unit.unit_id || '').trim()));
+    if (unitIds.length && unitIds.every((unitId) => mappedUnitIds.has(unitId))) {
+      const financialYear = String(req.query.financial_year || '').trim();
+      const values = await pool.query(`
+        SELECT DISTINCT TRIM(financial_year) AS financial_year,
+          TRIM(business_process) AS business_process
+        FROM control_forms
+        WHERE company_identifier = $1 AND TRIM(COALESCE(unit_id, '')) = ANY($2::text[])
+          AND NULLIF(TRIM(financial_year), '') IS NOT NULL
+          AND NULLIF(TRIM(business_process), '') IS NOT NULL
+          AND ($3 = '' OR TRIM(financial_year) = $3)
+        ORDER BY 1, 2
+      `, [companyIdentifier, unitIds, financialYear]);
+      filters = {
+        financialYears: [...new Set(values.rows.map((row) => row.financial_year).filter(Boolean))],
+        businessProcesses: [...new Set(values.rows.map((row) => row.business_process).filter(Boolean))],
+      };
     }
     return res.status(200).json({ success: true, data: { units, ...filters } });
   } catch (error) {

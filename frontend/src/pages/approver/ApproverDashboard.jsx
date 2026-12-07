@@ -37,6 +37,7 @@ import { apiUrl } from '../../config/api'
 import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
 import { formatIndianDateTime as formatIndianDateTimeShared, parseDateValue } from '../../lib/dateTime'
 import ControlNumberSearchRow from '../../components/ControlNumberSearchRow'
+import RacmExportOptions from '../../components/reports/RacmExportOptions'
 
 function ApproverDashboard() {
   const theme = useTheme()
@@ -416,6 +417,12 @@ function ApproverDashboard() {
 
   return (
     <Box sx={DASHBOARD_PAGE_OUTER_SX}>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+        <RacmExportOptions
+          endpoint="/api/approver/ifc-report/export"
+          unitsEndpoint="/api/approver/ifc-report/export-units"
+        />
+      </Box>
       <Paper
         elevation={3}
         sx={{

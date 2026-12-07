@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react'
 import * as XLSX from 'xlsx-js-style'
 import {
   Alert,
+  Box,
   Button,
+  Checkbox,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -10,11 +12,15 @@ import {
   DialogTitle,
   FormControl,
   InputLabel,
+  ListItemText,
   MenuItem,
   Select,
+  Switch,
+  Tooltip,
   Typography,
 } from '@mui/material'
 import FileDownloadRoundedIcon from '@mui/icons-material/FileDownloadRounded'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { toast } from 'react-hot-toast'
 import { apiUrl } from '../../config/api'
 
@@ -46,60 +52,232 @@ function reserveHeader(label, usedHeaders, context = '') {
   return candidate
 }
 
-function buildExportRows(records, columns, customFields) {
+const SECTION_ORDER = ['process_and_risk', 'assertions', 'control_details', 'design_implementation']
+const SECTION_LABELS = {
+  process_and_risk: 'Process and Risk',
+  assertions: 'Assertions',
+  control_details: 'Control Details',
+  design_implementation: 'Design and Implementation',
+}
+const SECTION_COLORS = {
+  process_and_risk: '1E3060',
+  assertions: '1E3060',
+  control_details: '002060',
+  design_implementation: '28BCA6',
+}
+const FIXED_COLUMN_ORDER = {
+  area: 1,
+  sub_process: 2,
+  risk_description: 3,
+  risk_heat: 4,
+  control_relies_on_ipe: 1,
+  ipe_reference: 2,
+  control_number: 1,
+  control_objective: 2,
+  standard_control_description: 3,
+  audit_evidence_accuracy: 4,
+  control_owner: 5,
+  control_performer: 6,
+  nature_of_control: 7,
+  control_type_ma: 8,
+  control_type_fo: 9,
+  key_control: 10,
+  control_frequency: 11,
+  sample_size: 12,
+  sample_required: 13,
+  process_walkthrough: 14,
+  application_name: 15,
+  control_design_procs: 1,
+  control_design_conclusion: 2,
+  design_deficiency_desc: 3,
+  status: 100,
+}
+
+function buildExportColumns(columns, customFields, maxSampleDocs, maxUserDocs, includeUnitColumn) {
   const usedHeaders = new Set()
-  const sectionOrder = ['process_and_risk', 'assertions', 'control_details', 'design_implementation', 'others']
   const fixedSections = {
-    company_name: 'process_and_risk', unit_name: 'process_and_risk', business_process: 'process_and_risk', financial_year: 'process_and_risk',
     area: 'process_and_risk', sub_process: 'process_and_risk', risk_description: 'process_and_risk', risk_heat: 'process_and_risk',
     control_relies_on_ipe: 'assertions', ipe_reference: 'assertions',
     control_design_procs: 'design_implementation', control_design_conclusion: 'design_implementation', design_deficiency_desc: 'design_implementation',
+    status: 'design_implementation',
   }
-  const fixedColumns = columns.map((column) => ({
-    key: column.key,
-    section: fixedSections[column.key] || 'control_details',
-    header: reserveHeader(column.label || formatColumnLabel(column.key), usedHeaders),
-  }))
-  const dynamicColumns = customFields.map((field) => {
-    const context = [field.unit_name, field.template_name].filter(Boolean).join(' - ')
-    return {
-      fieldId: String(field.field_id),
-      section: field.section_key || 'others',
-      header: reserveHeader(field.label || field.field_key, usedHeaders, context),
+  const excludedMetadataKeys = new Set(['company_name', 'unit_name', 'business_process', 'financial_year'])
+  const result = [{
+    key: '__serial',
+    section: 'process_and_risk',
+    order: -1,
+    header: reserveHeader('S.No.', usedHeaders),
+  }]
+  if (includeUnitColumn) {
+    result.push({
+      key: 'unit_name',
+      fieldIds: [],
+      section: 'process_and_risk',
+      order: 0,
+      header: reserveHeader('Unit', usedHeaders),
+    })
+  }
+  const fixedByLabel = new Map()
+  columns.filter((column) => !excludedMetadataKeys.has(column.key)).forEach((column, index) => {
+    const label = String(column.label || formatColumnLabel(column.key))
+    const section = fixedSections[column.key] || 'control_details'
+    const definition = {
+      key: column.key,
+      fieldIds: [],
+      section,
+      order: FIXED_COLUMN_ORDER[column.key] ?? 50 + index,
+      header: reserveHeader(label, usedHeaders),
     }
+    result.push(definition)
+    fixedByLabel.set(label, definition)
   })
-  const orderedColumns = [...fixedColumns, ...dynamicColumns].sort((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section))
 
-  const maxSampleDocs = Math.max(0, ...records.map((record) => (record.sample_document_links || []).length))
-  const maxUserDocs = Math.max(0, ...records.map((record) => (record.user_document_links || []).length))
-  const documentColumns = [
-    ...Array.from({ length: maxSampleDocs }, (_, i) => ({ key: `sample_document_${i}`, header: `Sample Document ${i + 1}` })),
-    ...Array.from({ length: maxUserDocs }, (_, i) => ({ key: `user_document_${i}`, header: `User Uploaded Document ${i + 1}` })),
-  ]
-  const orderedHeaders = orderedColumns.map((column) => column.header)
-  const designStartIndex = orderedColumns.findIndex((column) => column.section === 'design_implementation')
-  const insertionIndex = designStartIndex < 0 ? orderedHeaders.length : designStartIndex
-  const headers = [...orderedHeaders.slice(0, insertionIndex), ...documentColumns.map((column) => column.header), ...orderedHeaders.slice(insertionIndex)]
-  return {
-    headers,
-    yellowHeaders: [
-      ...fixedColumns.filter((column) => column.section === 'design_implementation').map((column) => column.header),
-      ...dynamicColumns.filter((column, index) => customFields[index]?.section_key === 'design_implementation').map((column) => column.header),
-    ],
-    rows: records.map((record) => {
-      const row = {}
-      for (const column of orderedColumns) {
-        row[column.header] = column.fieldId
-          ? (record.custom_values?.[column.fieldId] ?? '')
-          : (record[column.key] ?? '')
-      }
-      for (const column of documentColumns) {
-        const [kind, index] = column.key.startsWith('sample_') ? ['sample_document_links', Number(column.key.split('_').at(-1))] : ['user_document_links', Number(column.key.split('_').at(-1))]
-        row[column.header] = record[kind]?.[index]?.name || ''
-      }
-      return row
-    }),
+  customFields.forEach((field, index) => {
+    const label = String(field.label || field.field_key || 'Custom Field')
+    const fieldIds = (Array.isArray(field.field_ids) ? field.field_ids : [field.field_id])
+      .filter((id) => id !== undefined && id !== null)
+      .map(String)
+    const fixedColumn = fixedByLabel.get(label)
+    if (fixedColumn) {
+      fixedColumn.fieldIds.push(...fieldIds)
+      return
+    }
+    const section = SECTION_ORDER.includes(field.section_key) ? field.section_key : 'design_implementation'
+    const templateContext = Array.isArray(field.template_names) ? field.template_names.join(', ') : ''
+    result.push({
+      key: null,
+      fieldIds,
+      section,
+      order: 1000 + Number(field.display_order || index),
+      header: reserveHeader(label, usedHeaders, templateContext),
+    })
+  })
+
+  for (let index = 0; index < maxSampleDocs; index += 1) {
+    result.push({
+      key: `sample_document_${index}`,
+      fieldIds: [],
+      section: 'design_implementation',
+      order: 2000 + index,
+      documentKind: 'sample_document_links',
+      documentIndex: index,
+      header: reserveHeader(`Sample Document ${index + 1}`, usedHeaders),
+    })
   }
+  for (let index = 0; index < maxUserDocs; index += 1) {
+    result.push({
+      key: `user_document_${index}`,
+      fieldIds: [],
+      section: 'design_implementation',
+      order: 2100 + index,
+      documentKind: 'user_document_links',
+      documentIndex: index,
+      header: reserveHeader(`User Uploaded Document ${index + 1}`, usedHeaders),
+    })
+  }
+
+  return result.sort((left, right) => SECTION_ORDER.indexOf(left.section) - SECTION_ORDER.indexOf(right.section)
+    || left.order - right.order)
+}
+
+function getColumnValue(record, column, rowIndex) {
+  if (column.key === '__serial') return rowIndex + 1
+  if (column.documentKind) return record[column.documentKind]?.[column.documentIndex]?.name || ''
+  const fixedValue = column.key ? record[column.key] : ''
+  if (fixedValue !== undefined && fixedValue !== null && String(fixedValue) !== '') return fixedValue
+  for (const fieldId of column.fieldIds || []) {
+    const value = record.custom_values?.[fieldId]
+    if (value !== undefined && value !== null && String(value) !== '') return value
+  }
+  return ''
+}
+
+function buildWorksheetData(records, columns, selectedUnits, businessProcess, financialYear) {
+  const totalColumns = columns.length
+  const rowOne = new Array(totalColumns).fill('')
+  const rowTwo = new Array(totalColumns).fill('')
+  const sectionRow = new Array(totalColumns).fill('')
+  const headerRow = columns.map((column) => column.header)
+  const dataRows = records.map((record, rowIndex) => columns.map((column) => getColumnValue(record, column, rowIndex)))
+  const companyName = String(selectedUnits[0]?.company_name || records[0]?.company_name || selectedUnits[0]?.company_identifier || '').trim()
+  const unitNames = [...new Set(selectedUnits.map((unit) => String(unit.unit_name || unit.unit_id || '').trim()).filter(Boolean))]
+  rowOne[0] = [companyName, unitNames.join(', ')].filter(Boolean).join(' - ')
+  rowTwo[0] = businessProcess
+  columns.forEach((column, index) => {
+    const section = SECTION_LABELS[column.section]
+    if (index === 0 || columns[index - 1]?.section !== column.section) sectionRow[index] = section
+  })
+  return {
+    rows: [rowOne, rowTwo, new Array(totalColumns).fill(''), sectionRow, headerRow, ...dataRows],
+    companyName,
+    unitNames,
+    businessProcess,
+    financialYear,
+  }
+}
+
+function getSafeSheetName(value) {
+  return String(value || 'Business Process')
+    .replace(/[\\/*?:\[\]]/g, '_')
+    .replace(/^'+|'+$/g, '')
+    .slice(0, 31) || 'Business Process'
+}
+
+function styleWorksheet(worksheet, columns, rowCount) {
+  const groupBorder = (color) => ({
+    top: { style: 'thin', color: { rgb: color } },
+    bottom: { style: 'thin', color: { rgb: color } },
+    left: { style: 'thin', color: { rgb: color } },
+    right: { style: 'thin', color: { rgb: color } },
+  })
+  const lastColumn = Math.max(0, columns.length - 1)
+  worksheet['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: lastColumn } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: lastColumn } },
+  ]
+  for (let index = 0; index < columns.length;) {
+    let end = index
+    while (end + 1 < columns.length && columns[end + 1].section === columns[index].section) end += 1
+    const color = SECTION_COLORS[columns[index].section]
+    const sectionRange = { s: { r: 3, c: index }, e: { r: 3, c: end } }
+    if (end > index) worksheet['!merges'].push(sectionRange)
+    for (let columnIndex = index; columnIndex <= end; columnIndex += 1) {
+      const sectionCell = worksheet[XLSX.utils.encode_cell({ r: 3, c: columnIndex })]
+      if (sectionCell) sectionCell.s = {
+        fill: { patternType: 'solid', fgColor: { rgb: color } },
+        font: { name: 'Arial', bold: true, color: { rgb: columns[index].section === 'design_implementation' ? '1E3060' : 'FFFFFF' } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: groupBorder(color),
+      }
+      const headerCell = worksheet[XLSX.utils.encode_cell({ r: 4, c: columnIndex })]
+      if (headerCell) headerCell.s = {
+        fill: { patternType: 'solid', fgColor: { rgb: color } },
+        font: { name: 'Arial', bold: true, color: { rgb: columns[index].section === 'design_implementation' ? '1E3060' : 'FFFFFF' } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: groupBorder(color),
+      }
+      for (let rowIndex = 5; rowIndex < rowCount; rowIndex += 1) {
+        const cell = worksheet[XLSX.utils.encode_cell({ r: rowIndex, c: columnIndex })]
+        if (cell) cell.s = {
+          alignment: { vertical: 'top', wrapText: true },
+          border: { bottom: { style: 'thin', color: { rgb: 'D9E2F3' } } },
+        }
+      }
+    }
+    index = end + 1
+  }
+  const titleStyle = {
+    font: { name: 'Arial', bold: true, sz: 16, color: { rgb: '002060' } },
+    alignment: { vertical: 'center' },
+  }
+  for (let columnIndex = 0; columnIndex < columns.length; columnIndex += 1) {
+    for (const rowIndex of [0, 1]) {
+      const cell = worksheet[XLSX.utils.encode_cell({ r: rowIndex, c: columnIndex })]
+      if (cell) cell.s = titleStyle
+    }
+  }
+  worksheet['!rows'] = [{ hpt: 25.5 }, { hpt: 25.5 }, { hpt: 15.5 }, { hpt: 19.5 }, { hpt: 76 }]
+  worksheet['!cols'] = columns.map((column) => ({ wch: Math.min(42, Math.max(14, String(column.header || '').length + 3)) }))
 }
 
 function getUnitKey(unit) {
@@ -112,11 +290,12 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
   const [units, setUnits] = useState([])
   const [unitsLoading, setUnitsLoading] = useState(false)
   const [unitsError, setUnitsError] = useState('')
-  const [selectedUnitKey, setSelectedUnitKey] = useState('')
+  const [selectedUnitKeys, setSelectedUnitKeys] = useState([])
   const [financialYears, setFinancialYears] = useState([])
   const [businessProcesses, setBusinessProcesses] = useState([])
   const [financialYear, setFinancialYear] = useState('')
   const [businessProcess, setBusinessProcess] = useState('')
+  const [exportAll, setExportAll] = useState(false)
 
   useEffect(() => {
     if (!dialogOpen) return undefined
@@ -140,13 +319,13 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
       .then((availableUnits) => {
         if (!active) return
         setUnits(availableUnits)
-        setSelectedUnitKey(availableUnits[0] ? getUnitKey(availableUnits[0]) : '')
+        setSelectedUnitKeys(availableUnits[0] ? [getUnitKey(availableUnits[0])] : [])
       })
       .catch((error) => {
         if (!active) return
         console.error('RACM export units error:', error)
         setUnits([])
-        setSelectedUnitKey('')
+        setSelectedUnitKeys([])
         setUnitsError(error.message || 'Failed to load units')
       })
       .finally(() => {
@@ -159,33 +338,38 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
   }, [dialogOpen, unitsEndpoint])
 
   useEffect(() => {
-    if (!dialogOpen || !selectedUnitKey) return
-    const unit = units.find((item) => getUnitKey(item) === selectedUnitKey)
-    if (!unit) return
-    const params = new URLSearchParams({ unit_id: unit.unit_id })
+    if (!dialogOpen || !selectedUnitKeys.length) return undefined
+    let active = true
+    const selectedUnits = units.filter((item) => selectedUnitKeys.includes(getUnitKey(item)))
+    if (!selectedUnits.length) return undefined
+    const params = new URLSearchParams()
+    selectedUnits.forEach((unit) => params.append('unit_id', unit.unit_id))
+    if (financialYear) params.set('financial_year', financialYear)
     fetch(apiUrl(`${unitsEndpoint}?${params}`), { credentials: 'include' })
       .then((response) => response.json())
       .then((result) => {
+        if (!active || !result?.success) return
         setFinancialYears(result.data?.financialYears || [])
         setBusinessProcesses(result.data?.businessProcesses || [])
-        setFinancialYear('')
-        setBusinessProcess('')
-      }).catch(() => { setFinancialYears([]); setBusinessProcesses([]) })
-  }, [dialogOpen, selectedUnitKey, units, unitsEndpoint])
+        setBusinessProcess((current) => (result.data?.businessProcesses || []).includes(current) ? current : '')
+      }).catch(() => { if (active) setBusinessProcesses([]) })
+    return () => { active = false }
+  }, [dialogOpen, selectedUnitKeys, units, unitsEndpoint, financialYear])
 
   const handleExport = async () => {
-    const selectedUnit = units.find((unit) => getUnitKey(unit) === selectedUnitKey)
-    if (!selectedUnit || !financialYear) return
+    const selectedUnits = units.filter((unit) => selectedUnitKeys.includes(getUnitKey(unit)))
+    if (!selectedUnits.length || !financialYear || !businessProcess) return
 
     setExporting(true)
     try {
       const params = new URLSearchParams({
-        unit_id: selectedUnit.unit_id,
         financial_year: financialYear,
+        business_process: businessProcess,
       })
-      if (businessProcess) params.set('business_process', businessProcess)
-      if (selectedUnit.company_identifier) {
-        params.set('company_identifier', selectedUnit.company_identifier)
+      selectedUnits.forEach((unit) => params.append('unit_id', unit.unit_id))
+      if (exportAll) params.set('include_all', 'true')
+      if (selectedUnits[0].company_identifier) {
+        params.set('company_identifier', selectedUnits[0].company_identifier)
       }
       const query = `?${params.toString()}`
       const response = await fetch(apiUrl(`${endpoint}${query}`), {
@@ -200,39 +384,54 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
       const records = Array.isArray(result.data?.records) ? result.data.records : []
       const columns = Array.isArray(result.data?.columns) ? result.data.columns : []
       const customFields = Array.isArray(result.data?.customFields) ? result.data.customFields : []
+      const templates = Array.isArray(result.data?.templateInfo?.templates) ? result.data.templateInfo.templates : []
       if (records.length === 0) {
-        toast.error('No closed RACMs are available for this selection.')
+        toast.error(exportAll ? 'No RACMs are available for this selection.' : 'No approved RACMs are available for this selection.')
         return
       }
-
-      const { headers, rows, yellowHeaders } = buildExportRows(records, columns, customFields)
-      const worksheet = XLSX.utils.json_to_sheet(rows, { header: headers })
-      const headerIndex = new Map(headers.map((header, index) => [header, index]))
-      for (const header of yellowHeaders) {
-        const columnIndex = headerIndex.get(header)
-        for (let rowIndex = 0; rowIndex <= rows.length; rowIndex += 1) {
-          const cell = worksheet[XLSX.utils.encode_cell({ r: rowIndex, c: columnIndex })]
-          if (cell) cell.s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFFF00' } } }
-        }
+      if (templates.length > 1) {
+        const templateList = templates.map((name) => `• ${name}`).join('\n')
+        const shouldContinue = window.confirm(
+          `This business process contains controls from ${templates.length} RACM templates:\n${templateList}\n\nColumns with exactly matching names will be combined. Fields with different names will remain separate and may be blank for controls from other templates. Continue export?`
+        )
+        if (!shouldContinue) return
       }
+
+      const maxSampleDocs = Math.max(0, ...records.map((record) => (record.sample_document_links || []).length))
+      const maxUserDocs = Math.max(0, ...records.map((record) => (record.user_document_links || []).length))
+      const includeUnitColumn = selectedUnits.length > 1
+      const exportColumns = buildExportColumns(columns, customFields, maxSampleDocs, maxUserDocs, includeUnitColumn)
+      const worksheetData = buildWorksheetData(records, exportColumns, selectedUnits, businessProcess, financialYear)
+      const worksheet = XLSX.utils.aoa_to_sheet(worksheetData.rows)
+      styleWorksheet(worksheet, exportColumns, worksheetData.rows.length)
       for (let rowIndex = 0; rowIndex < records.length; rowIndex += 1) {
-        for (const [kind, prefix] of [['sample_document_links', 'Sample Document '], ['user_document_links', 'User Uploaded Document ']]) {
-          (records[rowIndex][kind] || []).forEach((url, index) => {
-            const columnIndex = headerIndex.get(`${prefix}${index + 1}`)
-            const cell = worksheet[XLSX.utils.encode_cell({ r: rowIndex + 1, c: columnIndex })]
-            if (cell && url?.url) {
-              cell.v = String(url.name || 'Document')
-              cell.t = 's'
-              cell.l = { Target: String(url.url), Tooltip: `Download ${String(url.name || 'document')}` }
+        for (let columnIndex = 0; columnIndex < exportColumns.length; columnIndex += 1) {
+          const column = exportColumns[columnIndex]
+          if (!column.documentKind) continue
+          const document = records[rowIndex][column.documentKind]?.[column.documentIndex]
+          if (!document?.url) continue
+          const cell = worksheet[XLSX.utils.encode_cell({ r: rowIndex + 5, c: columnIndex })]
+          if (cell) {
+            cell.v = String(document.name || 'Document')
+            cell.t = 's'
+            cell.l = { Target: String(document.url), Tooltip: `Download ${String(document.name || 'document')}` }
+            cell.s = {
+              ...(cell.s || {}),
+              font: {
+                ...(cell.s?.font || {}),
+                color: { rgb: '0563C1' },
+                underline: true,
+              },
             }
-          })
+          }
         }
       }
       const workbook = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'RACMs')
+      XLSX.utils.book_append_sheet(workbook, worksheet, getSafeSheetName(businessProcess))
+      const selectedUnitNames = selectedUnits.map((unit) => unit.unit_name || unit.unit_id)
       XLSX.writeFile(
         workbook,
-        `${[selectedUnit.company_name, selectedUnit.unit_name || selectedUnit.unit_id, businessProcess || 'All-Business-Processes', financialYear].filter(Boolean).join('_').replace(/[^a-zA-Z0-9_-]+/g, '-')}.xlsx`
+        `${[selectedUnits[0].company_name, selectedUnitNames.join('-'), businessProcess, financialYear].filter(Boolean).join('_').replace(/[^a-zA-Z0-9_-]+/g, '-')}.xlsx`
       )
       setDialogOpen(false)
       toast.success(`Exported ${records.length} RACM(s).`)
@@ -249,7 +448,10 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
       <Button
         variant="outlined"
         startIcon={<FileDownloadRoundedIcon />}
-        onClick={() => setDialogOpen(true)}
+        onClick={() => {
+          setExportAll(false)
+          setDialogOpen(true)
+        }}
       >
         Export
       </Button>
@@ -259,13 +461,10 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
           if (!exporting) setDialogOpen(false)
         }}
         fullWidth
-        maxWidth="xs"
+        maxWidth="sm"
       >
         <DialogTitle>Export RACMs</DialogTitle>
         <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            By default, the Excel file contains approved RACMs (closed cycles), including custom template columns.
-          </Typography>
           {unitsError ? (
             <Alert severity="error" sx={{ mb: 1.5 }}>
               {unitsError}
@@ -275,34 +474,58 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
             <InputLabel id="racm-export-unit-label">Unit</InputLabel>
             <Select
               labelId="racm-export-unit-label"
-              value={selectedUnitKey}
+              multiple
+              value={selectedUnitKeys}
               label="Unit"
-              onChange={(event) => setSelectedUnitKey(event.target.value)}
+              onChange={(event) => {
+                const value = event.target.value
+                setSelectedUnitKeys(typeof value === 'string' ? value.split(',') : value)
+                setFinancialYear('')
+                setBusinessProcess('')
+              }}
               disabled={unitsLoading || exporting || units.length === 0}
+              renderValue={(selected) => units
+                .filter((unit) => selected.includes(getUnitKey(unit)))
+                .map((unit) => unit.unit_name || unit.unit_id)
+                .join(', ')}
             >
               {units.map((unit) => (
                 <MenuItem key={getUnitKey(unit)} value={getUnitKey(unit)}>
-                  {[
+                  <Checkbox checked={selectedUnitKeys.includes(getUnitKey(unit))} />
+                  <ListItemText primary={[
                     unit.company_name,
                     unit.unit_name || unit.unit_id,
-                  ].filter(Boolean).join(' — ')}
+                  ].filter(Boolean).join(' — ')} />
                 </MenuItem>
               ))}
             </Select>
           </FormControl>
           <FormControl fullWidth size="small" sx={{ mb: 1.5 }}>
             <InputLabel id="racm-export-fy-label">Financial Year *</InputLabel>
-            <Select labelId="racm-export-fy-label" value={financialYear} label="Financial Year *" onChange={(event) => setFinancialYear(event.target.value)} disabled={unitsLoading || exporting || !financialYears.length}>
+            <Select labelId="racm-export-fy-label" value={financialYear} label="Financial Year *" onChange={(event) => { setFinancialYear(event.target.value); setBusinessProcess('') }} disabled={unitsLoading || exporting || !financialYears.length}>
               {financialYears.map((year) => <MenuItem key={year} value={year}>{year}</MenuItem>)}
             </Select>
           </FormControl>
           <FormControl fullWidth size="small" sx={{ mb: 1.5 }}>
-            <InputLabel id="racm-export-bp-label">Business Process (optional)</InputLabel>
-            <Select labelId="racm-export-bp-label" value={businessProcess} label="Business Process (optional)" onChange={(event) => setBusinessProcess(event.target.value)} disabled={unitsLoading || exporting || !businessProcesses.length}>
-              <MenuItem value="">All Business Processes</MenuItem>
+            <InputLabel id="racm-export-bp-label">Business Process *</InputLabel>
+            <Select labelId="racm-export-bp-label" value={businessProcess} label="Business Process *" onChange={(event) => setBusinessProcess(event.target.value)} disabled={unitsLoading || exporting || !businessProcesses.length}>
               {businessProcesses.map((bp) => <MenuItem key={bp} value={bp}>{bp}</MenuItem>)}
             </Select>
           </FormControl>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+            <Typography variant="body2">Export All</Typography>
+            <Switch checked={exportAll} onChange={(event) => setExportAll(event.target.checked)} disabled={exporting} />
+            <Tooltip
+              arrow
+              placement="right"
+              title="By default, exports include approved (closed-cycle) RACMs only. Enable Export All to include controls in every status, including pending or awaiting approver review."
+            >
+              <InfoOutlinedIcon
+                fontSize="small"
+                sx={{ color: 'text.secondary', cursor: 'help' }}
+              />
+            </Tooltip>
+          </Box>
           {unitsLoading ? (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
               Loading available units...
@@ -325,7 +548,7 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
             variant="contained"
             startIcon={exporting ? <CircularProgress size={18} color="inherit" /> : null}
             onClick={handleExport}
-            disabled={exporting || unitsLoading || units.length === 0 || !selectedUnitKey || !financialYear}
+            disabled={exporting || unitsLoading || units.length === 0 || !selectedUnitKeys.length || !financialYear || !businessProcess}
           >
             Export
           </Button>

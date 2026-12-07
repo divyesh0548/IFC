@@ -35,8 +35,9 @@ async function runPendingLoginEmails() {
   }
 
   running = true;
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const rows = await fetchPendingLoginEmailUsers(client);
     if (rows.length === 0) {
       return;
@@ -63,7 +64,7 @@ async function runPendingLoginEmails() {
   } catch (error) {
     console.error('[login-email] Pending login email job failed:', error);
   } finally {
-    client.release();
+    client?.release();
     running = false;
   }
 }

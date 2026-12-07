@@ -13,6 +13,7 @@ import { installGlobalAuthSessionHandler } from './utils/authSession'
 
 const Home = lazy(() => import('./pages/Home'))
 const Login = lazy(() => import('./pages/Login'))
+const WelcomeVideo = lazy(() => import('./pages/WelcomeVideo'))
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
 const UpdatePassword = lazy(() => import('./pages/UpdatePassword'))
 
@@ -218,6 +219,7 @@ function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/welcome-video" element={<WelcomeVideo />} />
 
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route

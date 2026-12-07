@@ -13,7 +13,9 @@ function decryptTempPassword(encryptedTempPassword) {
 }
 
 function getPortalUrl() {
-  return process.env.VITE_FRONTEND_URL || 'http://localhost:5173';
+  return String(process.env.FRONTEND_URL || 'http://localhost:80')
+    .trim()
+    .replace(/\/+$/, '');
 }
 
 function buildUserCreationEmail({
@@ -27,16 +29,16 @@ function buildUserCreationEmail({
 }) {
   const genericGreetingLabel = String(role || '').trim().toLowerCase() === 'approver' ? 'Approver' : 'User';
   const resolvedUserName = String(userName || '').trim() || genericGreetingLabel;
-  const resolvedCoordinatorName =
-    String(coordinatorName || '').trim() ||
-    'Company Admin';
+  const resolvedCoordinatorName = String(coordinatorName || '').trim() || 'Company Admin';
   const resolvedCompanyName = String(companyName || '').trim() || 'IFC';
   const portalUrl = getPortalUrl();
+  const welcomeVideoUrl = `${portalUrl}/welcome-video`;
   const normalizedRole = String(role || '').trim().toLowerCase();
+  const welcomeSubject = 'Welcome to STRATA - IFC Portal';
 
   if (normalizedRole === 'auditor') {
     return {
-      subject: 'Welcome to Strata - Your Auditor Account',
+      subject: welcomeSubject,
       text: `Hi ${String(userName || '').trim() || 'Auditor'},
 
 Your Strata auditor account is ready.
@@ -52,6 +54,8 @@ You will be asked to set a new password when you first sign in. Keep your creden
 
 For access assistance, contact the site administrator. For website issues or suggestions, use Help on your home page.
 
+Watch the shared introductory video: ${welcomeVideoUrl}
+
 Regards,
 Strata`,
     };
@@ -59,12 +63,14 @@ Strata`,
 
   if (normalizedRole === 'company_admin') {
     return {
-      subject: `Welcome to ${resolvedCompanyName} - Your Company Admin Account`,
+      subject: welcomeSubject,
       text: `Hi ${resolvedUserName},
 
 Your account has been created for company ${resolvedCompanyName}.
 
 As Company Admin, you can create and manage units for ${resolvedCompanyName}, add coordinators and approvers, and manage their assignments across the company.
+
+Watch the shared introductory video: ${welcomeVideoUrl}
 
 Here are your login credentials. (This is a temporary password, please change it after logging in.)
 
@@ -81,12 +87,12 @@ ${resolvedCoordinatorName}`,
 
   if (normalizedRole === 'company_co') {
     return {
-      subject: "Welcome to IFC - Let's get started",
+      subject: welcomeSubject,
       text: `Hi ${resolvedUserName},
 
 Hope you're having a good week!
 
-I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: [Video Link]
+I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
 
 You have been assigned as Company Coordinator in ${resolvedCompanyName}
 
@@ -94,7 +100,7 @@ Here is a brief overview of Internal Financial Controls.
 
 Internal financial controls are the everyday steps we take to keep our financial information accurate and safe. IFC testing checks whether those steps are working.
 
-The control flow is as follows: Process Owner upload evidence that they have performed the control. Tester will reviews it and passes or fails the control based on whether it is working effectively. That's it!
+The control flow is as follows: Process Owner upload evidence that they have performed the control. Auditor will review it and pass or fail the control based on whether it is working effectively. That's it!
 
 Here are your login credentials. (This is a temporary password, please change it after logging in.)
 
@@ -110,12 +116,12 @@ ${resolvedCompanyName}`,
 
   if (normalizedRole === 'approver') {
     return {
-      subject: "Welcome to IFC - Let's get started",
+      subject: welcomeSubject,
       text: `Hi ${resolvedUserName},
 
 Hope you're having a good week!
 
-I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: [Video Link]
+I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
 
 You have been assigned as approver in ${resolvedCompanyName}
 
@@ -123,7 +129,7 @@ Here is a brief overview of Internal Financial Controls.
 
 Internal financial controls are the everyday steps we take to keep our financial information accurate and safe. IFC testing checks whether those steps are working.
 
-The control flow is as follows: Process Owner upload evidence that they have performed the control. Tester will reviews it and passes or fails the control based on whether it is working effectively. That's it!
+The control flow is as follows: Process Owner upload evidence that they have performed the control. Auditor will review it and pass or fail the control based on whether it is working effectively. That's it!
 
 Here are your login credentials. (This is a temporary password, please change it after logging in.)
 
@@ -138,18 +144,18 @@ ${resolvedCompanyName}`,
   }
 
   return {
-    subject: "Welcome to IFC - Let's get started",
+    subject: welcomeSubject,
     text: `Hi ${resolvedUserName},
 
 Hope you're having a good week!
 
-I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: [Video Link]
+I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
 
 Here is a brief overview of Internal Financial Controls.
 
 Internal financial controls are the everyday steps we take to keep our financial information accurate and safe. IFC testing checks whether those steps are working.
 
-The control flow is as follows: You upload evidence that you've performed the control. Our tester reviews it and passes or fails the control based on whether it is working effectively. That's it!
+The control flow is as follows: You upload evidence that you've performed the control. Our Auditor reviews it and passes or fails the control based on whether it is working effectively. That's it!
 
 Your evidence is the proof that shows our controls are doing their job.
 
@@ -208,7 +214,15 @@ async function deliverLoginEmail(client, userId, emailId, emailPayload) {
   }
 
   try {
-    const sent = await sendEmail(emailId, emailPayload.subject, emailPayload.text);
+    const welcomeEmailFooter = 'For technical assistance, please contact Divyesh Parmar at +91 9724331253 or Dhruvit Prajapati at +91 8866530723.';
+    const signatureIndex = Math.max(
+      emailPayload.text.lastIndexOf('\n\nThanks & Regards,'),
+      emailPayload.text.lastIndexOf('\n\nRegards,')
+    );
+    const emailText = signatureIndex >= 0
+      ? `${emailPayload.text.slice(0, signatureIndex)}\n\n${welcomeEmailFooter}${emailPayload.text.slice(signatureIndex)}`
+      : `${emailPayload.text}\n\n${welcomeEmailFooter}`;
+    const sent = await sendEmail(emailId, emailPayload.subject, emailText);
     if (!sent) {
       await releaseLoginEmailSend(client, userId);
       return 'failed';

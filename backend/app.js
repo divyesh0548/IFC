@@ -17,6 +17,7 @@ const { runPendingLoginEmails } = require('./scripts/login_email_sender');
 const { runPendingRacmActiveUserEmails } = require('./scripts/racm_active_user_email_sender');
 const { runPendingRacmInactiveUserEmails } = require('./scripts/racm_inactive_user_email_sender');
 const { runPendingUserQueryEmails } = require('./scripts/user_query_email_sender');
+const { runExclusiveEmailJob } = require('./utils/email_job_runner');
 const {
   runPendingChangeRequestCoordinatorEmails,
   runPendingChangeRequestReviewEmails,
@@ -124,89 +125,31 @@ function startScheduledJobs() {
   void companyCoController.runNextKeyManualInsightJob();
   void designGapController.runNextDesignGapJob();
 
-  console.log('Starting change-request coordinator email scheduler (runs every 1 minute)...');
-  setInterval(() => {
-    Promise.all([
-      runPendingChangeRequestCoordinatorEmails(),
-      runPendingChangeRequestReviewEmails(),
-    ]).catch((error) => logScheduledJobError('change-request email job', error));
-  }, 60 * 1000);
-  void Promise.all([
-    runPendingChangeRequestCoordinatorEmails(),
-    runPendingChangeRequestReviewEmails(),
-  ]).catch((error) => logScheduledJobError('change-request email job', error));
+  const emailJobs = [
+    // Coordinator-facing assignment/change work runs before owner notifications.
+    ['change-request coordinator email job', () => runPendingChangeRequestCoordinatorEmails()],
+    ['RACM submission reminder email job', runReminderEmails],
+    ['ineffective RACM reminder email job', runIneffectiveReminderEmails],
+    ['approver reminder email job', runApproverReminderEmails],
+    ['deficiency review reminder email job', runDeficiencyReviewReminderEmails],
+    ['change-request process-owner email job', () => runPendingChangeRequestReviewEmails()],
+    ['login email job', runPendingLoginEmails],
+    ['active RACM user email job', runPendingRacmActiveUserEmails],
+    ['inactive RACM user email job', runPendingRacmInactiveUserEmails],
+    ['user query email job', runPendingUserQueryEmails],
+  ];
 
-  console.log('Starting reminder emails scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runReminderEmails();
-    } catch (error) {
-      logScheduledJobError('reminder emails job', error);
+  function scheduleEmailJobs() {
+    for (const [jobName, job] of emailJobs) {
+      void runExclusiveEmailJob(jobName, job).catch((error) => logScheduledJobError(jobName, error));
     }
-  }, 60 * 1000);
+  }
 
-  console.log('Starting approver reminder emails scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runApproverReminderEmails();
-    } catch (error) {
-      logScheduledJobError('approver reminder emails job', error);
-    }
-  }, 60 * 1000);
-
-  console.log('Starting ineffective RACM reminder emails scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runIneffectiveReminderEmails();
-    } catch (error) {
-      logScheduledJobError('ineffective reminder emails job', error);
-    }
-  }, 60 * 1000);
-
-  console.log('Starting deficiency review reminder emails scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runDeficiencyReviewReminderEmails();
-    } catch (error) {
-      logScheduledJobError('deficiency review reminder emails job', error);
-    }
-  }, 60 * 1000);
-
-  console.log('Starting login email scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runPendingLoginEmails();
-    } catch (error) {
-      logScheduledJobError('login email job', error);
-    }
-  }, 60 * 1000);
-
-  console.log('Starting active RACM user email scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runPendingRacmActiveUserEmails();
-    } catch (error) {
-      logScheduledJobError('active RACM user email job', error);
-    }
-  }, 60 * 1000);
-
-  console.log('Starting inactive RACM user email scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runPendingRacmInactiveUserEmails();
-    } catch (error) {
-      logScheduledJobError('inactive RACM user email job', error);
-    }
-  }, 60 * 1000);
-
-  console.log('Starting user query email scheduler (runs every 1 minute)...');
-  setInterval(async () => {
-    try {
-      await runPendingUserQueryEmails();
-    } catch (error) {
-      logScheduledJobError('user query email job', error);
-    }
-  }, 60 * 1000);
+  for (const [jobName] of emailJobs) {
+    console.log(`Starting ${jobName} scheduler (runs every 1 minute, serialized).`);
+  }
+  scheduleEmailJobs();
+  setInterval(scheduleEmailJobs, 60 * 1000);
 }
 
 // Probe DB, run bootstrap, then start HTTP + schedulers.

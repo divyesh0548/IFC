@@ -43,6 +43,8 @@ async function fetchFormsDueForApproverReminder(client) {
   const query = `
     SELECT
       cf.form_id,
+      cf.company_identifier,
+      cf.unit_id,
       cf.control_number,
       cf.standard_control_description,
       cf.business_process,

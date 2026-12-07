@@ -1,0 +1,8 @@
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+out/
+public/*.wav
+public/*.srt
+scene-preview.jpg

@@ -34,6 +34,9 @@ const AVAILABLE_VARIABLES = [
   { key: 'formattedDueDate', label: 'Due Date', example: '15th September, 2026' },
   { key: 'racmLink', label: 'RACM Link', example: 'https://portal.example.com/user/form/123' },
   { key: 'coordinatorCompanyName', label: 'Company Name', example: 'Sharp and Tannan Associates' },
+  { key: 'controlNumber', label: 'Control Number', example: 'P2P-001' },
+  { key: 'unitName', label: 'Unit Name', example: 'Corporate VAD' },
+  { key: 'financialYear', label: 'Financial Year', example: '2026-27' },
 ]
 
 const DEFAULT_SUBJECT = 'Your IFC testing for {{businessProcess}} is ready'
@@ -43,6 +46,10 @@ const DEFAULT_BODY = `Hi {{recipientName}},
 Hope you're having a good week!
 
 I'm reaching out because your Internal Financial Controls assignment for {{businessProcess}} is now ready in the system. Nothing complicated; we just need your help to keep things moving.
+
+Control number: {{controlNumber}}
+Unit: {{unitName}}
+Financial year: {{financialYear}}
 
 Here's what we need from you:
 

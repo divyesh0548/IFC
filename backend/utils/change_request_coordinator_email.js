@@ -35,6 +35,7 @@ function buildChangeRequestCoordinatorEmail(changeRequest) {
   const requester = String(changeRequest.requested_by_email || '').trim() || 'Process Owner';
   const reason = String(changeRequest.request_reason || '').trim();
   const coordinatorUrl = buildCoordinatorFormDetailUrl(changeRequest.form_id);
+  const unitName = String(changeRequest.unit_name || changeRequest.unit_id || '').trim();
 
   const requestLines = [
     'Change Request Details:',
@@ -48,7 +49,7 @@ function buildChangeRequestCoordinatorEmail(changeRequest) {
   text += 'A process owner has requested changes to a RACM. Please review the request.\n\n';
   text += `${buildRacmDetailsSection(changeRequest, [
     ['Control Number', controlNumber],
-    ['Unit', changeRequest.unit_id],
+    ['Unit', unitName],
   ])}\n\n`;
   text += `${requestLines.join('\n')}\n\n`;
   text += 'Please review the requested field changes on Strata.\n\n';
@@ -69,6 +70,7 @@ function buildChangeRequestReviewEmail(changeRequest) {
   const status = String(changeRequest.status || '').trim() || 'Reviewed';
   const reviewerComment = String(changeRequest.reviewer_comment || '').trim();
   const userUrl = buildUserFormDetailUrl(changeRequest.form_id);
+  const unitName = String(changeRequest.unit_name || changeRequest.unit_id || '').trim();
 
   const reviewLines = [
     'Review Summary:',
@@ -83,7 +85,7 @@ function buildChangeRequestReviewEmail(changeRequest) {
   text += 'Your RACM change request has been reviewed by the coordinator.\n\n';
   text += `${buildRacmDetailsSection(changeRequest, [
     ['Control Number', controlNumber],
-    ['Unit', changeRequest.unit_id],
+    ['Unit', unitName],
   ])}\n\n`;
   text += `${reviewLines.join('\n')}\n\n`;
   text += 'Please review the completed request on Strata.\n\n';
@@ -111,6 +113,7 @@ async function getPendingChangeRequestCoordinatorEmails(requestId = null) {
         cr.unit_id,
         cr.requested_by_email,
         cr.request_reason,
+        NULLIF(TRIM(cum.unit_name), '') AS unit_name,
         cf.control_number,
         cf.business_process,
         cf.financial_year,
@@ -118,6 +121,9 @@ async function getPendingChangeRequestCoordinatorEmails(requestId = null) {
       FROM change_request cr
       INNER JOIN control_forms cf
         ON cf.form_id = cr.form_id
+      LEFT JOIN company_unit_master cum
+        ON cum.company_identifier = cr.company_identifier
+       AND cum.unit_id = cr.unit_id
       LEFT JOIN LATERAL (
         SELECT COUNT(*)::int AS change_item_count
         FROM change_request_item
@@ -211,6 +217,7 @@ async function getPendingChangeRequestReviewEmails(requestId = null) {
         cr.requested_by_email,
         cr.status,
         cr.reviewer_comment,
+        NULLIF(TRIM(cum.unit_name), '') AS unit_name,
         cf.control_number,
         cf.business_process,
         cf.financial_year,
@@ -219,6 +226,9 @@ async function getPendingChangeRequestReviewEmails(requestId = null) {
       FROM change_request cr
       INNER JOIN control_forms cf
         ON cf.form_id = cr.form_id
+      LEFT JOIN company_unit_master cum
+        ON cum.company_identifier = cr.company_identifier
+       AND cum.unit_id = cr.unit_id
       LEFT JOIN LATERAL (
         SELECT
           COUNT(*) FILTER (WHERE status = 'Approved')::int AS approved_item_count,

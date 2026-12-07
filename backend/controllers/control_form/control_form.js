@@ -11,6 +11,7 @@ const {
   runPendingChangeRequestCoordinatorEmails,
   runPendingChangeRequestReviewEmails,
 } = require('../../utils/change_request_coordinator_email');
+const { runExclusiveEmailJob } = require('../../utils/email_job_runner');
 const { getCcEmailsForRacm } = require('../../utils/racm_cc_recipients');
 const { buildApproverFormDetailUrl } = require('../../utils/racm_status_user_email');
 const { validateRejectedRacmResubmit } = require('../../utils/racm_rejected_resubmit');
@@ -3610,7 +3611,10 @@ async function requestChange(req, res) {
 
     // The persistent outbox flag is only marked after a successful SMTP send.
     // Do not delay the user's response for SMTP; the scheduler retries failures.
-    void runPendingChangeRequestCoordinatorEmails({ requestId: insertedRequest.request_id })
+    void runExclusiveEmailJob(
+      'change-request coordinator email job',
+      () => runPendingChangeRequestCoordinatorEmails({ requestId: insertedRequest.request_id })
+    )
       .catch((emailError) => console.error('Change request coordinator email error:', emailError));
 
     return res.status(201).json({
@@ -4176,7 +4180,10 @@ async function reviewChangeRequest(req, res) {
     );
 
     // The requester notification is persisted and retried by the scheduler on SMTP failure.
-    void runPendingChangeRequestReviewEmails({ requestId: normalizedRequestId })
+    void runExclusiveEmailJob(
+      'change-request process-owner email job',
+      () => runPendingChangeRequestReviewEmails({ requestId: normalizedRequestId })
+    )
       .catch((emailError) => console.error('Change request review email error:', emailError));
 
     return res.status(200).json({

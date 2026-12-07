@@ -1,0 +1,50 @@
+[
+ {"title":"Understanding Internal Financial Controls","eyebrow":"Introduction","seconds":24,"cues":[
+ "Every organization carries out numerous financial transactions, from purchasing goods and paying employees to recording revenue and preparing financial statements.",
+ "But how does an organization ensure that these transactions are accurate, authorized and reliable?",
+ "The answer lies in Internal Financial Controls, commonly known as IFC."]},
+ {"title":"What is IFC?","eyebrow":"The fundamentals","seconds":30,"cues":[
+ "Internal Financial Controls are the policies, procedures and checks established by an organization to ensure that its business operates in a systematic and reliable manner.",
+ "These controls help protect company assets, prevent and detect fraud and errors, maintain accurate accounting records, and ensure reliable financial reporting.",
+ "In India, the Companies Act, 2013, provides the statutory basis for reporting on internal financial controls."]},
+ {"title":"A practical example","eyebrow":"Procurement and payment","seconds":34,"cues":[
+ "Imagine a company purchasing goods from a supplier.",
+ "Before making a payment, the purchase order, goods received and supplier invoice are verified. An authorized person then approves the payment.",
+ "These checks help prevent incorrect payments, duplicate payments and unauthorized transactions.",
+ "While purchasing goods is a business process, the verification and approval activities are controls within that process.",
+ "This is a simple example of how IFC works in everyday business operations."]},
+ {"title":"Five components of internal control","eyebrow":"The framework","seconds":39,"cues":[
+ "An effective internal control system consists of five key components.",
+ "The control environment establishes organizational ethics, accountability and responsibilities.",
+ "Risk assessment identifies potential threats and financial risks.",
+ "Control activities include approvals, verifications, reconciliations and separation of responsibilities.",
+ "Information and communication ensure that relevant and accurate information reaches the right people.",
+ "And finally, monitoring ensures that controls continue to function effectively over time.",
+ "Together, these components form the foundation of an effective internal control system."]},
+ {"title":"Understanding the IFC process","eyebrow":"Planning and risk assessment","seconds":34,"cues":[
+ "The IFC assessment begins with planning and understanding the organization's significant business processes, such as procurement, sales, payroll, inventory and financial reporting.",
+ "The next step is identifying risks. In simple terms, asking: what could go wrong?",
+ "Once risks are identified, relevant controls are documented and linked to the risks they address.",
+ "This relationship can be documented in a Risk and Control Matrix, commonly called an RCM.",
+ "Relevant controls within financial information systems are also considered."]},
+ {"title":"Control testing","eyebrow":"Design and operating effectiveness","seconds":44,"cues":[
+ "Identifying controls is not enough. We must also determine whether they are effective.",
+ "This involves two important assessments.",
+ "The first is design effectiveness. Is the control appropriately designed to prevent or detect the identified risk?",
+ "A walkthrough helps understand how a transaction moves through the process and whether the control has been implemented.",
+ "The second is operating effectiveness. Is the control actually functioning as intended?",
+ "This is evaluated by examining evidence, reviewing selected transactions, observing activities and, where appropriate, repeating control procedures."]},
+ {"title":"Deficiencies and remediation","eyebrow":"Corrective action","seconds":28,"cues":[
+ "If a control is missing, poorly designed or not functioning as intended, it may result in a control deficiency.",
+ "Such deficiencies are evaluated based on their severity and potential impact on financial reporting.",
+ "Management takes appropriate corrective actions, a process known as remediation.",
+ "The improved controls are then tested to determine whether the identified weaknesses have been addressed."]},
+ {"title":"Responsibilities and reporting","eyebrow":"Accountability and assurance","seconds":32,"cues":[
+ "Management is responsible for establishing, implementing and maintaining effective internal financial controls.",
+ "The statutory auditor independently evaluates relevant controls over financial reporting and expresses an opinion on their adequacy and operating effectiveness, where required.",
+ "It is important to remember that internal controls provide reasonable assurance, not an absolute guarantee against errors or fraud."]},
+ {"title":"Effective controls. Reliable reporting.","eyebrow":"Key takeaways","seconds":18,"cues":[
+ "Internal Financial Controls are more than just a compliance requirement.",
+ "They promote accountability, strengthen financial reliability, reduce risks and build confidence in an organization's financial information.",
+ "Effective controls lead to better governance and more reliable financial reporting."]}
+]
