@@ -424,7 +424,6 @@ export function downloadOverallMissingRisksReportPdf(reportData) {
   })
   drawSummaryRow(state, [
     { label: 'Missing risks', value: riskCount, tone: riskCount > 0 ? 'bad' : 'good' },
-    { label: 'Generated model', value: safeText(reportData?.meta?.model_name || reportData?.model_name) || '—', tone: 'neutral' },
   ])
 
   drawSectionTitle(state, 'Overall missing risks')

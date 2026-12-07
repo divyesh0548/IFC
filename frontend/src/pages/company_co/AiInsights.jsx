@@ -1386,8 +1386,6 @@ function DesignGapUsageLine({ control }) {
   if (!SHOW_DESIGN_GAP_USAGE) return null
   return (
     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-      Model: {control.model_name || '—'}
-      {' · '}
       Prompt tokens: {formatTokenCount(control.prompt_tokens)}
       {' · '}
       Completion tokens: {formatTokenCount(control.completion_tokens)}

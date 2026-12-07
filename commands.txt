@@ -1,0 +1,2 @@
+Run DB migration on new database :
+npm run prisma:migrate

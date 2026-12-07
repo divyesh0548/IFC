@@ -672,11 +672,9 @@ function RiskAnalysis() {
           business_process: businessProcess,
           financial_year: financialYear,
           risks_reviewed: Number(overallMissingRisks?.source_risk_count || overallMissingRisks?.current_risk_count || 0),
-          model_name: String(overallMissingRisks?.model_name || '').trim(),
         },
         risks,
         response_json: overallMissingRisks?.response_json || { risks },
-        model_name: overallMissingRisks?.model_name,
         source_risk_count: overallMissingRisks?.source_risk_count,
       })
       toast.success('PDF downloaded')
@@ -698,7 +696,6 @@ function RiskAnalysis() {
     ).trim()
     const businessProcess = String(conciseList?.business_process || filterBusinessProcesses[0] || '').trim()
     const updatedAt = formatRiskAnalysisTimestamp(conciseList?.updated_at)
-    const modelName = String(conciseList?.model_name || '').trim()
 
     const rows = risks.map((item, index) => ({
       'Sr No': index + 1,
@@ -707,7 +704,6 @@ function RiskAnalysis() {
       'Business Process': businessProcess,
       'Sub-Process': String(item?.subProcess || item?.sub_process || '').trim(),
       Risk: String(item?.risk || '').trim(),
-      'Generated Model': modelName,
       'Updated At': updatedAt,
       'Source RACM Row Count': Number(conciseList?.source_control_count || 0) || '',
       'Current RACM Row Count': Number(conciseList?.current_control_count || 0) || '',
@@ -722,7 +718,6 @@ function RiskAnalysis() {
       { wch: 28 },
       { wch: 28 },
       { wch: 55 },
-      { wch: 24 },
       { wch: 24 },
       { wch: 20 },
       { wch: 20 },
@@ -1483,21 +1478,6 @@ function RiskAnalysis() {
                       variant={row.has_risk_analysis ? 'filled' : 'outlined'}
                       sx={{ mt: 0.75 }}
                     />
-                    {row.has_risk_analysis && String(getFieldValue(row, 'model_name', 'modelName') || '').trim() ? (
-                      <Tooltip title={String(getFieldValue(row, 'model_name', 'modelName') || '').trim()} arrow>
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            display: 'block',
-                            mt: 0.5,
-                            color: theme.palette.text.secondary,
-                            ...TABLE_TEXT_TRUNCATE_SX,
-                          }}
-                        >
-                          {String(getFieldValue(row, 'model_name', 'modelName') || '').trim()}
-                        </Typography>
-                      </Tooltip>
-                    ) : null}
                   </Box>
                   <Box sx={{ px: 2, py: 1.75, borderRight: `1px solid ${theme.palette.divider}` }}>
                     <Tooltip title={String(getFieldValue(row, 'unit_name', 'unitName') || getFieldValue(row, 'unit_id', 'unitId') || '').trim() || 'Unassigned'} arrow>
@@ -1623,11 +1603,6 @@ function RiskAnalysis() {
                 </Typography>
               ) : <Box />}
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-                {String(analysisData?.analysis?.model_name || '').trim() ? (
-                  <Typography variant="body2" sx={{ color: theme.palette.text.secondary }}>
-                    Model: {String(analysisData.analysis.model_name).trim()}
-                  </Typography>
-                ) : null}
                 {analysisData?.analysis?.response_json && !Array.isArray(analysisData.analysis.response_json.risks) ? (
                   <Typography variant="body2" sx={{ color: theme.palette.text.secondary }}>
                     Confidence: {analysisData.analysis.response_json.matchConfidence || 'N/A'}
