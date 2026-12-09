@@ -14,6 +14,7 @@ import ManageAccountsRoundedIcon from '@mui/icons-material/ManageAccountsRounded
 import QuestionAnswerRoundedIcon from '@mui/icons-material/QuestionAnswerRounded';
 import OndemandVideoRoundedIcon from '@mui/icons-material/OndemandVideoRounded';
 import ArrowOutwardRoundedIcon from '@mui/icons-material/ArrowOutwardRounded';
+import AlternateEmailRoundedIcon from '@mui/icons-material/AlternateEmailRounded';
 import { apiUrl, API_BASE_URL } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import DashboardGreeting from '../../components/DashboardGreeting'
@@ -121,6 +122,13 @@ function Siteadmin_Dashboard() {
             description: 'Add auditors and manage their access.',
             path: '/siteadmin/auditors',
             icon: <ManageAccountsRoundedIcon sx={{ fontSize: 38 }} />,
+        },
+        {
+            eyebrow: 'Access',
+            title: 'User Email Management',
+            description: 'Find a user account and change its login email.',
+            path: '/siteadmin/user-email-management',
+            icon: <AlternateEmailRoundedIcon sx={{ fontSize: 38 }} />,
         },
         {
             eyebrow: 'Support',

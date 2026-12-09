@@ -21,6 +21,7 @@ const Company_Management = lazy(() => import('./pages/siteadmin/Company_Manageme
 const CompanyCreation = lazy(() => import('./pages/siteadmin/CompanyCreation'))
 const CompanyDetail = lazy(() => import('./pages/siteadmin/CompanyDetail'))
 const AuditorManagement = lazy(() => import('./pages/siteadmin/AuditorManagement'))
+const UserEmailManagement = lazy(() => import('./pages/siteadmin/UserEmailManagement'))
 const Siteadmin_Dashboard = lazy(() => import('./pages/siteadmin/SiteadminDashboard'))
 const SiteadminBusinessProcessManagement = lazy(() => import('./pages/siteadmin/BusinessProcessManagement'))
 const ControlsLibraryUpload = lazy(() => import('./pages/siteadmin/ControlsLibraryUpload'))
@@ -245,6 +246,7 @@ function App() {
               <Route path="profile" element={<ProfilePage />} />
               <Route path="company-management" element={<Company_Management />} />
               <Route path="auditors" element={<AuditorManagement />} />
+              <Route path="user-email-management" element={<UserEmailManagement />} />
               <Route path="create-company" element={<CompanyCreation />} />
               <Route path="business-processes" element={<SiteadminBusinessProcessManagement />} />
               <Route path="controls-library" element={<ControlsLibrary />} />

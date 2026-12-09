@@ -607,6 +607,111 @@ async function getAuditors(req, res) {
   }
 }
 
+const EMAIL_CHANGE_ALLOWED_ROLES = new Set(['company_co', 'approver', 'user', 'company_admin']);
+
+async function searchUsersByEmail(req, res) {
+  const query = normalizeEmail(req.query?.email_id);
+  if (query.length < 3) {
+    return res.status(400).json({ success: false, message: 'Enter at least 3 characters to search.' });
+  }
+
+  try {
+    const result = await pool.query(
+      `
+        SELECT id, email_id, emp_name, role, company_identifier
+        FROM ifc_users
+        WHERE role = ANY($2::varchar[])
+          AND LOWER(TRIM(email_id)) LIKE $1
+        ORDER BY CASE WHEN LOWER(TRIM(email_id)) = $3 THEN 0 ELSE 1 END, email_id
+        LIMIT 25
+      `,
+      [`%${query}%`, [...EMAIL_CHANGE_ALLOWED_ROLES], query]
+    );
+
+    return res.status(200).json({ success: true, data: result.rows });
+  } catch (error) {
+    console.error('Siteadmin user email search error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to search users.' });
+  }
+}
+
+async function changeUserEmail(req, res) {
+  const userId = Number(req.body?.user_id);
+  const newEmail = normalizeEmail(req.body?.new_email_id);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(400).json({ success: false, message: 'Select a valid user.' });
+  }
+  if (!newEmail || newEmail.length > 255 || !isValidEmail(newEmail)) {
+    return res.status(400).json({ success: false, message: 'Enter a valid new email address.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const userResult = await client.query(
+      'SELECT id, email_id, role FROM ifc_users WHERE id = $1 FOR UPDATE',
+      [userId]
+    );
+    const user = userResult.rows[0];
+    if (!user) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'User no longer exists.' });
+    }
+    if (!EMAIL_CHANGE_ALLOWED_ROLES.has(user.role)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Email changes are not enabled for this user type.' });
+    }
+
+    const oldEmail = normalizeEmail(user.email_id);
+    if (newEmail === oldEmail) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'The new email is the same as the current email.' });
+    }
+
+    const duplicateResult = await client.query(
+      'SELECT id FROM ifc_users WHERE LOWER(TRIM(email_id)) = $1 AND id <> $2 LIMIT 1',
+      [newEmail, userId]
+    );
+    if (duplicateResult.rows.length > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ success: false, message: 'A user with the new email already exists.' });
+    }
+
+    if (user.role === 'company_co') {
+      await client.query(
+        'UPDATE coordinator_unit_assignments SET coordinator_email_id = $1 WHERE LOWER(TRIM(coordinator_email_id)) = $2',
+        [newEmail, oldEmail]
+      );
+      await client.query(
+        'UPDATE user_unit_memberships SET user_email_id = $1 WHERE LOWER(TRIM(user_email_id)) = $2',
+        [newEmail, oldEmail]
+      );
+    } else if (user.role === 'approver') {
+      await client.query(
+        'UPDATE approver_assignments SET approver_email_id = $1 WHERE LOWER(TRIM(approver_email_id)) = $2',
+        [newEmail, oldEmail]
+      );
+    }
+
+    await client.query('UPDATE ifc_users SET email_id = $1 WHERE id = $2', [newEmail, userId]);
+    await client.query('COMMIT');
+    return res.status(200).json({
+      success: true,
+      message: 'User email updated successfully. The user must sign in again with the new email.',
+      data: { id: userId, old_email_id: user.email_id, email_id: newEmail, role: user.role },
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Siteadmin change user email error:', error);
+    if (error.code === '23505') {
+      return res.status(409).json({ success: false, message: 'The email conflicts with existing membership or assignment data.' });
+    }
+    return res.status(500).json({ success: false, message: 'Failed to change user email.' });
+  } finally {
+    client.release();
+  }
+}
+
 async function createAuditor(req, res) {
   const emailId = normalizeEmail(req.body?.email_id);
   const empName = String(req.body?.emp_name || '').trim();
@@ -903,6 +1008,8 @@ module.exports = {
   createCompanyAdmin,
   getAuditors,
   createAuditor,
+  searchUsersByEmail,
+  changeUserEmail,
   createBusinessProcessManagementEntry,
   getCompanyDeleteEnabled,
   getCompanyDeletePreview,

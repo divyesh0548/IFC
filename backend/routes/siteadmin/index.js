@@ -14,6 +14,8 @@ router.delete('/companies/:company_identifier', verifySiteadminAuth, controller.
 router.post('/business-processes', verifySiteadminAuth, controller.createBusinessProcessManagementEntry);
 router.get('/auditors', verifySiteadminAuth, controller.getAuditors);
 router.post('/auditors', verifySiteadminAuth, controller.createAuditor);
+router.get('/users/search-email', verifySiteadminAuth, controller.searchUsersByEmail);
+router.patch('/users/change-email', verifySiteadminAuth, controller.changeUserEmail);
 router.post('/companies/:company_identifier/company-admins', verifySiteadminAuth, controller.createCompanyAdmin);
 router.get('/companies/:company_identifier', verifySiteadminAuth, controller.getCompanyByIdentifier);
 router.post('/companies/create', verifySiteadminAuth, controller.createCompany);
