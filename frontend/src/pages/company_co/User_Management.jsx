@@ -50,6 +50,7 @@ import LocalPhoneOutlinedIcon from '@mui/icons-material/LocalPhoneOutlined'
 import * as XLSX from 'xlsx'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { apiUrl } from '../../config/api'
 import { useOrganizationEmailWarning } from '../../hooks/useOrganizationEmailWarning'
 import { DASHBOARD_PAGE_OUTER_SX, DASHBOARD_PAPER_SX, TABLE_HEADER_BG, TABLE_ROW_HOVER_BG } from '../../uiConstants'
@@ -135,14 +136,15 @@ function UserManagement() {
   const [users, setUsers] = useState([])
   const [usersLoading, setUsersLoading] = useState(true)
   const [usersError, setUsersError] = useState('')
-  const [unitFilter, setUnitFilter] = useState('all')
-  const [roleFilter, setRoleFilter] = useState('all')
+  const [unitFilter, setUnitFilter] = usePersistentFilterState('company_co', 'user-management', 'unit', 'all')
+  const [roleFilter, setRoleFilter] = usePersistentFilterState('company_co', 'user-management', 'role', 'all')
 
   const [deleteMode, setDeleteMode] = useState(false)
   const [selectedUserEmails, setSelectedUserEmails] = useState(new Set())
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [deletingUsers, setDeletingUsers] = useState(false)
   const [mappedUnits, setMappedUnits] = useState([])
+  const [mappedUnitsReady, setMappedUnitsReady] = useState(false)
   const [bulkUploadDialog, setBulkUploadDialog] = useState(bulkUploadDialogDefaults)
   const [bulkUploadRows, setBulkUploadRows] = useState([])
   const [bulkUploadLogs, setBulkUploadLogs] = useState([])
@@ -263,6 +265,16 @@ function UserManagement() {
     ).sort((a, b) => a.localeCompare(b))
   }, [users])
 
+  useValidatePersistentFilter(unitFilter, setUnitFilter, [
+    ...mappedUnits.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean),
+    ...(showUnitControls ? ['__unassigned__'] : []),
+  ], {
+    ready: mappedUnitsReady,
+  })
+  useValidatePersistentFilter(roleFilter, setRoleFilter, roleOptions, {
+    ready: !usersLoading && !usersError,
+  })
+
   const filteredUsers = useMemo(() => {
     return users.filter((user) => {
       const unitIds = getUserUnitIds(user)
@@ -337,14 +349,17 @@ function UserManagement() {
       const result = await response.json()
       if (!response.ok || !result?.success) {
         setMappedUnits([])
+        setMappedUnitsReady(true)
         return
       }
 
       const currentUnits = Array.isArray(result.units) ? result.units : []
       setMappedUnits(currentUnits)
+      setMappedUnitsReady(true)
     } catch (fetchError) {
       console.error('Fetch mapped units error:', fetchError)
       setMappedUnits([])
+      setMappedUnitsReady(false)
     }
   }, [])
 

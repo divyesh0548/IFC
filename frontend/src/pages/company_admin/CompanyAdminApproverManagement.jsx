@@ -18,6 +18,7 @@ import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
 import { toast } from 'react-hot-toast'
 import { useSearchParams } from 'react-router-dom'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { TABLE_ROW_HOVER_BG } from '../../uiConstants'
@@ -55,9 +56,9 @@ function CompanyAdminApproverManagement() {
   const [data, setData] = useState(emptyData)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [searchTerm, setSearchTerm] = useState('')
-  const [assignmentFilter, setAssignmentFilter] = useState('all')
-  const [unitFilter, setUnitFilter] = useState(presetUnitId || 'all')
+  const [searchTerm, setSearchTerm] = usePersistentFilterState('company_admin', 'approver-management', 'search', '')
+  const [assignmentFilter, setAssignmentFilter] = usePersistentFilterState('company_admin', 'approver-management', 'assignment', 'all')
+  const [unitFilter, setUnitFilter] = usePersistentFilterState('company_admin', 'approver-management', 'unit', 'all')
   const [assignmentDialog, setAssignmentDialog] = useState(createAssignmentDialogState)
   const [assignmentHelpOpen, setAssignmentHelpOpen] = useState(false)
 
@@ -100,6 +101,15 @@ function CompanyAdminApproverManagement() {
   useEffect(() => {
     fetchApproverManagement()
   }, [fetchApproverManagement])
+
+  useEffect(() => {
+    if (presetUnitId) setUnitFilter(presetUnitId)
+  }, [presetUnitId, setUnitFilter])
+
+  useValidatePersistentFilter(assignmentFilter, setAssignmentFilter, ['all', 'assigned', 'unassigned'])
+  useValidatePersistentFilter(unitFilter, setUnitFilter, data.units.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean), {
+    ready: !loading && !error,
+  })
 
   const approverRows = useMemo(() => {
     const normalizedSearch = String(searchTerm || '').trim().toLowerCase()

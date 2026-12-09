@@ -22,6 +22,7 @@ import ArrowOutwardRoundedIcon from '@mui/icons-material/ArrowOutwardRounded'
 import { useTheme } from '@mui/material/styles'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { DASHBOARD_PAGE_OUTER_SX, DASHBOARD_PAPER_SX, PAGE_SUBHEADER_TEXT_SX } from '../../uiConstants'
 import { toast } from 'react-hot-toast'
 import { downloadKeyManualReportPdf } from '../../utils/aiInsightReportPdf'
@@ -145,10 +146,10 @@ function KeyManualAiInsightsSummary() {
   const [rows, setRows] = useState([])
   const [unitOptions, setUnitOptions] = useState([])
   const [scopeRows, setScopeRows] = useState([])
-  const [filterUnits, setFilterUnits] = useState(() => parseUnitIdsFromSearchParams(searchParams))
-  const [filterBusinessProcesses, setFilterBusinessProcesses] = useState([])
-  const [filterFinancialYears, setFilterFinancialYears] = useState([])
-  const [filterGenerationStatus, setFilterGenerationStatus] = useState('')
+  const [filterUnits, setFilterUnits] = usePersistentFilterState('company_co', 'key-manual-insights', 'units', [])
+  const [filterBusinessProcesses, setFilterBusinessProcesses] = usePersistentFilterState('company_co', 'key-manual-insights', 'business-processes', [])
+  const [filterFinancialYears, setFilterFinancialYears] = usePersistentFilterState('company_co', 'key-manual-insights', 'financial-years', [])
+  const [filterGenerationStatus, setFilterGenerationStatus] = usePersistentFilterState('company_co', 'key-manual-insights', 'generation-status', '')
   const businessProcessOptions = useMemo(
     () => businessProcessesForUnits(scopeRows, filterUnits),
     [scopeRows, filterUnits]
@@ -157,6 +158,24 @@ function KeyManualAiInsightsSummary() {
     () => financialYearsForScope(scopeRows, filterUnits, filterBusinessProcesses),
     [scopeRows, filterUnits, filterBusinessProcesses]
   )
+  useValidatePersistentFilter(filterUnits, setFilterUnits, unitOptions.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean), {
+    defaultValue: [],
+    ready: !loading,
+    multiple: true,
+  })
+  useValidatePersistentFilter(filterBusinessProcesses, setFilterBusinessProcesses, businessProcessOptions, {
+    defaultValue: [],
+    ready: !loading,
+    multiple: true,
+  })
+  useValidatePersistentFilter(filterFinancialYears, setFilterFinancialYears, financialYearOptions, {
+    defaultValue: [],
+    ready: !loading,
+    multiple: true,
+  })
+  useValidatePersistentFilter(filterGenerationStatus, setFilterGenerationStatus, ['', 'generated', 'not_generated'], {
+    defaultValue: '',
+  })
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(10)
   const [totalCount, setTotalCount] = useState(0)
@@ -172,6 +191,11 @@ function KeyManualAiInsightsSummary() {
   const rowMetaRef = useRef(new Map())
   const summaryGeneratedRef = useRef(new Map())
   const lastSelectedIndexRef = useRef(null)
+
+  useEffect(() => {
+    const requestedUnitIds = parseUnitIdsFromSearchParams(searchParams)
+    if (requestedUnitIds.length > 0) setFilterUnits(requestedUnitIds)
+  }, [searchParams, setFilterUnits])
 
   useSyncGlobalLoading(loading || generating)
 

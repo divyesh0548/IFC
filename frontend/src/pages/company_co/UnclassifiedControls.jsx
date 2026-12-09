@@ -21,6 +21,7 @@ import {
 } from '../../uiConstants'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { apiUrl } from '../../config/api'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import {
   createUnclassifiedSummaryRows,
   countUnclassifiedControls,
@@ -39,12 +40,12 @@ function UnclassifiedControls() {
   const [loading, setLoading] = useState(true)
   const [forms, setForms] = useState([])
   const [selectedDialog, setSelectedDialog] = useState(null)
-  const [filterActive, setFilterActive] = useState('all')
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all')
-  const [filterUnit, setFilterUnit] = useState('all')
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all')
-  const [filterApprovalStatus, setFilterApprovalStatus] = useState('all')
-  const [filterConclusion, setFilterConclusion] = useState('all')
+  const [filterActive, setFilterActive] = usePersistentFilterState('company_co', 'unclassified-controls', 'activity', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('company_co', 'unclassified-controls', 'business-process', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState('company_co', 'unclassified-controls', 'unit', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('company_co', 'unclassified-controls', 'financial-year', 'all')
+  const [filterApprovalStatus, setFilterApprovalStatus] = usePersistentFilterState('company_co', 'unclassified-controls', 'approval-status', 'all')
+  const [filterConclusion, setFilterConclusion] = usePersistentFilterState('company_co', 'unclassified-controls', 'conclusion', 'all')
   const [mappedUnits, setMappedUnits] = useState([])
   useSyncGlobalLoading(loading)
 
@@ -104,16 +105,20 @@ function UnclassifiedControls() {
     const activeParam = query.get('active')
     const statusParam = String(query.get('status') || '').trim()
 
-    setFilterActive(activeParam === 'true' ? 'active' : activeParam === 'false' ? 'inactive' : 'all')
-    setFilterBusinessProcess(query.get('business_process') || 'all')
-    setFilterUnit(query.get('unit_id') || 'all')
-    setFilterFinancialYear(query.get('financial_year') || 'all')
-    setFilterApprovalStatus(
-      statusParam
-        ? statusParam.charAt(0).toUpperCase() + statusParam.slice(1).toLowerCase()
-        : 'all'
-    )
-    setFilterConclusion(query.get('conclusion') || 'all')
+    if (query.has('active')) {
+      setFilterActive(activeParam === 'true' ? 'active' : activeParam === 'false' ? 'inactive' : 'all')
+    }
+    if (query.has('business_process')) setFilterBusinessProcess(query.get('business_process') || 'all')
+    if (query.has('unit_id')) setFilterUnit(query.get('unit_id') || 'all')
+    if (query.has('financial_year')) setFilterFinancialYear(query.get('financial_year') || 'all')
+    if (query.has('status')) {
+      setFilterApprovalStatus(
+        statusParam
+          ? statusParam.charAt(0).toUpperCase() + statusParam.slice(1).toLowerCase()
+          : 'all'
+      )
+    }
+    if (query.has('conclusion')) setFilterConclusion(query.get('conclusion') || 'all')
   }, [location.search])
 
   const unitOptions = [...new Map(
@@ -152,6 +157,13 @@ function UnclassifiedControls() {
     if (b === 'None') return -1
     return a.localeCompare(b)
   })
+
+  useValidatePersistentFilter(filterActive, setFilterActive, ['all', 'active', 'inactive'])
+  useValidatePersistentFilter(filterApprovalStatus, setFilterApprovalStatus, ['all', 'Approved', 'Rejected', 'Pending', 'Sent for Approval'])
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessOptions, { ready: !loading })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, { ready: !loading })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, unitOptions.map((unit) => unit.unitId), { ready: !loading })
+  useValidatePersistentFilter(filterConclusion, setFilterConclusion, conclusionOptions, { ready: !loading })
 
   const dashboardFilters = {
     active: filterActive,

@@ -24,6 +24,7 @@ import { toast } from 'react-hot-toast'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { formatIndianDateTime } from '../../lib/dateTime'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import ManagementPageHeader from '../../components/ManagementPageHeader'
 import {
   getManagementTableBorderColor,
@@ -57,9 +58,12 @@ function UserQueries() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [updatingId, setUpdatingId] = useState(null)
-  const [reviewFilter, setReviewFilter] = useState('all')
-  const [typeFilter, setTypeFilter] = useState('all')
+  const [reviewFilter, setReviewFilter] = usePersistentFilterState('siteadmin', 'user-queries', 'review-status', 'all')
+  const [typeFilter, setTypeFilter] = usePersistentFilterState('siteadmin', 'user-queries', 'query-type', 'all')
   const [selectedQuery, setSelectedQuery] = useState(null)
+
+  useValidatePersistentFilter(reviewFilter, setReviewFilter, REVIEW_FILTER_OPTIONS.map((option) => option.value))
+  useValidatePersistentFilter(typeFilter, setTypeFilter, TYPE_FILTER_OPTIONS.map((option) => option.value))
 
   useSyncGlobalLoading(loading || Boolean(updatingId))
 

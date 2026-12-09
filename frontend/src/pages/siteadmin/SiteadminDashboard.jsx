@@ -17,6 +17,7 @@ import ArrowOutwardRoundedIcon from '@mui/icons-material/ArrowOutwardRounded';
 import { apiUrl, API_BASE_URL } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import DashboardGreeting from '../../components/DashboardGreeting'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 
 function Siteadmin_Dashboard() {
     const theme = useTheme()
@@ -32,9 +33,13 @@ function Siteadmin_Dashboard() {
     const [pieData, setPieData] = useState([]);
     const [monthlyData, setMonthlyData] = useState([])
     const [totalRacms, setTotalRacms] = useState(0)
-    const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+    const [selectedYear, setSelectedYear] = usePersistentFilterState('siteadmin', 'dashboard', 'year', new Date().getFullYear());
     const [years, setYears] = useState([new Date().getFullYear()]);
     const loading = companiesLoading || monthlyLoading || pieLoading || yearsLoading
+    useValidatePersistentFilter(selectedYear, setSelectedYear, years, {
+        defaultValue: years[years.length - 1] ?? new Date().getFullYear(),
+        ready: !yearsLoading,
+    })
     useSyncGlobalLoading(loading)
     
     const barChartHeight = isMobile ? 350 : isTablet ? 420 : 450

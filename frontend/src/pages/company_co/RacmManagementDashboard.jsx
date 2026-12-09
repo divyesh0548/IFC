@@ -35,6 +35,7 @@ import dayjs from 'dayjs'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { apiUrl, API_BASE_URL } from '../../config/api'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { 
   DASHBOARD_PAGE_OUTER_SX,
   DASHBOARD_PAPER_SX,
@@ -97,18 +98,20 @@ function RacmManagementDashboard() {
   const [pendingChangeRequestCount, setPendingChangeRequestCount] = useState(0)
   const [pendingChangeRequestForms, setPendingChangeRequestForms] = useState([])
   const [pendingChangeRequestFormsLoading, setPendingChangeRequestFormsLoading] = useState(false)
-  const [filterActive, setFilterActive] = useState('all') // 'all', 'active', 'inactive'
-  const [filterStatus, setFilterStatus] = useState('all') // 'all', 'Approved', 'Rejected', 'Pending'
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all') // 'all' or specific business process
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all') // 'all' or specific financial year
-  const [filterUnit, setFilterUnit] = useState('all') // 'all' or specific assigned unit
-  const [filterConclusion, setFilterConclusion] = useState('all')
-  const [controlNumberInput, setControlNumberInput] = useState('')
-  const [controlNumberFilter, setControlNumberFilter] = useState('')
+  const [filterActive, setFilterActive] = usePersistentFilterState('company_co', 'racm-management', 'activity', 'all')
+  const [filterStatus, setFilterStatus] = usePersistentFilterState('company_co', 'racm-management', 'status', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('company_co', 'racm-management', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('company_co', 'racm-management', 'financial-year', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState('company_co', 'racm-management', 'unit', 'all')
+  const [filterConclusion, setFilterConclusion] = usePersistentFilterState('company_co', 'racm-management', 'conclusion', 'all')
+  const [controlNumberInput, setControlNumberInput] = usePersistentFilterState('company_co', 'racm-management', 'control-number-input', '')
+  const [controlNumberFilter, setControlNumberFilter] = usePersistentFilterState('company_co', 'racm-management', 'control-number', '')
   const [conclusionOptions, setConclusionOptions] = useState([])
   const [availableBusinessProcesses, setAvailableBusinessProcesses] = useState([])
   const [coordinatorUnits, setCoordinatorUnits] = useState([])
+  const [coordinatorUnitsReady, setCoordinatorUnitsReady] = useState(false)
   const [financialYearOptions, setFinancialYearOptions] = useState([])
+  const [financialYearOptionsReady, setFinancialYearOptionsReady] = useState(false)
   const [loading, setLoading] = useState(true)
   const [cellWordWrap, setCellWordWrap] = useState(false)
   const [bulkUpdating, setBulkUpdating] = useState(false)
@@ -224,6 +227,7 @@ function RacmManagementDashboard() {
               ? data.data.currentCoordinatorUnits
             : []
           setCoordinatorUnits(assignedUnits)
+          setCoordinatorUnitsReady(true)
 
           setFilterUnit((current) => {
             if (current === 'all') return current
@@ -231,10 +235,12 @@ function RacmManagementDashboard() {
           })
         } else {
           setCoordinatorUnits([])
+          setCoordinatorUnitsReady(true)
         }
       } catch (error) {
         console.error('Error fetching coordinator units:', error)
         setCoordinatorUnits([])
+        setCoordinatorUnitsReady(false)
       }
     }
 
@@ -276,14 +282,12 @@ function RacmManagementDashboard() {
 
   const loadFinancialYearOptions = async (companyId) => {
     const storageKey = getFinancialYearStorageKey(companyId)
-    let hasCachedFinancialYears = false
     try {
       const cached = localStorage.getItem(storageKey)
       if (cached) {
         const parsed = JSON.parse(cached)
         if (Array.isArray(parsed) && parsed.length > 0) {
           setFinancialYearOptions(parsed)
-          hasCachedFinancialYears = true
         }
       }
     } catch (error) {
@@ -299,10 +303,9 @@ function RacmManagementDashboard() {
       const data = await response.json()
       if (response.ok && data.success) {
         const years = extractUniqueFinancialYears(data.data)
-        if (!hasCachedFinancialYears) {
-          setFinancialYearOptions(years)
-          localStorage.setItem(storageKey, JSON.stringify(years))
-        }
+        setFinancialYearOptions(years)
+        setFinancialYearOptionsReady(true)
+        localStorage.setItem(storageKey, JSON.stringify(years))
         const businessProcesses = extractUniqueBusinessProcesses(data.data)
         setAvailableBusinessProcesses(businessProcesses)
         setFilterBusinessProcess((current) => (
@@ -321,6 +324,24 @@ function RacmManagementDashboard() {
     if (!normalized) return 'None'
     return normalized.charAt(0).toUpperCase() + normalized.slice(1)
   }
+
+  useValidatePersistentFilter(filterActive, setFilterActive, ['all', 'active', 'inactive'])
+  useValidatePersistentFilter(filterStatus, setFilterStatus, ['all', 'Approved', 'Rejected', 'Pending', 'Sent for Approval'])
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, availableBusinessProcesses, {
+    ready: financialYearOptionsReady,
+  })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, {
+    ready: financialYearOptionsReady,
+  })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, coordinatorUnits.map((unit) => String(unit.unit_id || unit.id || '').trim()).filter(Boolean), {
+    ready: coordinatorUnitsReady,
+  })
+  useValidatePersistentFilter(
+    filterConclusion,
+    setFilterConclusion,
+    [...conclusionOptions, ...forms.map((form) => formatConclusion(form.control_design_conclusion))],
+    { ready: !loading }
+  )
 
   const buildFormsListUrl = ({ includePagination = true, extraParams = {} } = {}) => {
     const params = new URLSearchParams({

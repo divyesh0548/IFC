@@ -33,6 +33,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import EditNoteRoundedIcon from '@mui/icons-material/EditNoteRounded'
 import { toast } from 'react-hot-toast'
 import { apiUrl } from '../../config/api'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import RacmControlSearchAutocomplete from '../../components/company_co/RacmControlSearchAutocomplete'
 import {
@@ -108,11 +109,12 @@ function CommunicationMatrix() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [businessProcessFilter, setBusinessProcessFilter] = useState('all')
-  const [unitFilter, setUnitFilter] = useState('all')
-  const [emailSearch, setEmailSearch] = useState('')
+  const [businessProcessFilter, setBusinessProcessFilter] = usePersistentFilterState('company_co', 'communication-matrix', 'business-process', 'all')
+  const [unitFilter, setUnitFilter] = usePersistentFilterState('company_co', 'communication-matrix', 'unit', 'all')
+  const [emailSearch, setEmailSearch] = usePersistentFilterState('company_co', 'communication-matrix', 'email-search', '')
   const [mappedUnits, setMappedUnits] = useState([])
   const [businessProcesses, setBusinessProcesses] = useState([])
+  const [filterOptionsReady, setFilterOptionsReady] = useState(false)
   const [entries, setEntries] = useState([])
   const [addDialog, setAddDialog] = useState(addDialogDefaults)
   const [selectedUnitIds, setSelectedUnitIds] = useState([])
@@ -145,6 +147,7 @@ function CommunicationMatrix() {
       const processes = Array.isArray(result.data?.businessProcesses) ? result.data.businessProcesses : []
       setMappedUnits(units)
       setBusinessProcesses(processes)
+      setFilterOptionsReady(true)
       setEntries(Array.isArray(result.data?.entries) ? result.data.entries : [])
       setSelectedEntryIds(new Set())
       setDeleteMode(false)
@@ -153,6 +156,7 @@ function CommunicationMatrix() {
       setError(fetchError.message || 'Network error while fetching communication matrix')
       setMappedUnits([])
       setBusinessProcesses([])
+      setFilterOptionsReady(false)
       setEntries([])
     } finally {
       setLoading(false)
@@ -162,6 +166,13 @@ function CommunicationMatrix() {
   useEffect(() => {
     fetchMatrix()
   }, [fetchMatrix])
+
+  useValidatePersistentFilter(businessProcessFilter, setBusinessProcessFilter, businessProcesses, {
+    ready: filterOptionsReady,
+  })
+  useValidatePersistentFilter(unitFilter, setUnitFilter, mappedUnits.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean), {
+    ready: filterOptionsReady,
+  })
 
   const displayEntries = useMemo(() => {
     let rows = mapDisplayEntries(entries)

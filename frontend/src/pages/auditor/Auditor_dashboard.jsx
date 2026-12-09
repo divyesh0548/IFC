@@ -27,6 +27,7 @@ import { MAIN_CONTENT_MAX_WIDTH, TABLE_HEADER_BG, TABLE_ROW_HOVER_BG } from '../
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { parseDateValue } from '../../lib/dateTime'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 
 const ROWS_PER_PAGE_OPTIONS = [10, 25, 50]
 
@@ -166,8 +167,8 @@ function AuditorUsersPage() {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [roleFilter, setRoleFilter] = useState('all')
-  const [companyFilter, setCompanyFilter] = useState('all')
+  const [roleFilter, setRoleFilter] = usePersistentFilterState('auditor', 'user-management', 'role', 'all')
+  const [companyFilter, setCompanyFilter] = usePersistentFilterState('auditor', 'user-management', 'company', 'all')
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(10)
   useSyncGlobalLoading(loading)
@@ -196,6 +197,8 @@ function AuditorUsersPage() {
 
   const roleOptions = useMemo(() => [...new Set(users.map((user) => String(user.role || '').trim()).filter(Boolean))].sort(), [users])
   const companyOptions = useMemo(() => [...new Map(users.filter((user) => user.company_identifier).map((user) => [user.company_identifier, { value: user.company_identifier, label: user.company_name || user.company_identifier }])).values()], [users])
+  useValidatePersistentFilter(roleFilter, setRoleFilter, roleOptions, { ready: !loading && !error })
+  useValidatePersistentFilter(companyFilter, setCompanyFilter, companyOptions.map((option) => option.value), { ready: !loading && !error })
   const filteredUsers = useMemo(() => users.filter((user) => (roleFilter === 'all' || user.role === roleFilter) && (companyFilter === 'all' || user.company_identifier === companyFilter)), [users, roleFilter, companyFilter])
   const visibleUsers = filteredUsers.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
   const filterSx = { minWidth: { xs: '100%', sm: 220 } }

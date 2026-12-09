@@ -15,6 +15,7 @@ import { apiUrl, API_BASE_URL } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { getRacmProcessOwnerDisplayValue } from '../../racmFormDetailFields'
 import ControlNumberSearchRow from '../../components/ControlNumberSearchRow'
 import {
@@ -77,18 +78,35 @@ function CompanyAdminRacmDashboard() {
   const [totalCount, setTotalCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [cellWordWrap, setCellWordWrap] = useState(false)
-  const [filterActive, setFilterActive] = useState('all')
-  const [filterStatus, setFilterStatus] = useState('all')
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all')
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all')
-  const [filterUnit, setFilterUnit] = useState('all')
-  const [filterConclusion, setFilterConclusion] = useState('all')
-  const [controlNumberInput, setControlNumberInput] = useState('')
-  const [controlNumberFilter, setControlNumberFilter] = useState('')
+  const [filterActive, setFilterActive] = usePersistentFilterState('company_admin', 'racm-management', 'activity', 'all')
+  const [filterStatus, setFilterStatus] = usePersistentFilterState('company_admin', 'racm-management', 'status', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('company_admin', 'racm-management', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('company_admin', 'racm-management', 'financial-year', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState('company_admin', 'racm-management', 'unit', 'all')
+  const [filterConclusion, setFilterConclusion] = usePersistentFilterState('company_admin', 'racm-management', 'conclusion', 'all')
+  const [controlNumberInput, setControlNumberInput] = usePersistentFilterState('company_admin', 'racm-management', 'control-number-input', '')
+  const [controlNumberFilter, setControlNumberFilter] = usePersistentFilterState('company_admin', 'racm-management', 'control-number', '')
   const [conclusionOptions, setConclusionOptions] = useState([])
   const [unitOptions, setUnitOptions] = useState([])
   const [financialYearOptions, setFinancialYearOptions] = useState([])
-  const { businessProcessOptions } = useBusinessProcesses()
+  const [dashboardFiltersReady, setDashboardFiltersReady] = useState(false)
+  const { businessProcessOptions, loading: businessProcessesLoading } = useBusinessProcesses()
+
+  useValidatePersistentFilter(filterActive, setFilterActive, ['all', 'active', 'inactive'])
+  useValidatePersistentFilter(filterStatus, setFilterStatus, ['all', 'Approved', 'Rejected', 'Pending', 'Sent for Approval'])
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessOptions, {
+    ready: !businessProcessesLoading,
+  })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, {
+    ready: dashboardFiltersReady,
+  })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, unitOptions.map((unit) => unit.value), {
+    ready: dashboardFiltersReady,
+  })
+  useValidatePersistentFilter(filterConclusion, setFilterConclusion, [
+    ...conclusionOptions,
+    ...forms.map((form) => formatConclusion(form.control_design_conclusion)),
+  ], { ready: !loading })
 
   useSyncGlobalLoading(loading)
 
@@ -111,6 +129,7 @@ function CompanyAdminRacmDashboard() {
           setFinancialYearOptions(
             (data.data?.financialYears || []).map((year) => String(year).trim()).filter(Boolean)
           )
+          setDashboardFiltersReady(true)
         }
       } catch (error) {
         console.error('Error fetching dashboard filters:', error)

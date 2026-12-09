@@ -37,6 +37,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useOrganizationEmailWarning } from '../../hooks/useOrganizationEmailWarning'
 import { DASHBOARD_PAGE_OUTER_SX, DASHBOARD_PAPER_SX, TABLE_HEADER_BG, TABLE_ROW_HOVER_BG } from '../../uiConstants'
 import { getMobileValidationError, normalizeMobileDigits } from '../../utils/mobileValidation'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 
 const bulkUploadRequiredHeaders = ['Name', 'Email ID', 'Department', 'Designation', 'Mobile']
 
@@ -64,7 +65,7 @@ function CompanyAdminUserManagement() {
   const [unitsLoading, setUnitsLoading] = useState(false)
   const [loadingUsers, setLoadingUsers] = useState(true)
   const [usersError, setUsersError] = useState('')
-  const [roleFilter, setRoleFilter] = useState('all')
+  const [roleFilter, setRoleFilter] = usePersistentFilterState('company_admin', 'user-management', 'role', 'all')
   const [deleteMode, setDeleteMode] = useState(false)
   const [selectedUserEmails, setSelectedUserEmails] = useState(new Set())
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
@@ -164,6 +165,7 @@ function CompanyAdminUserManagement() {
   }, [deleteMode, handleDeleteModeClickOutside])
 
   const roleOptions = useMemo(() => Array.from(new Set(users.map((user) => String(user.role || '').trim()).filter(Boolean))).sort(), [users])
+  useValidatePersistentFilter(roleFilter, setRoleFilter, roleOptions, { ready: !loadingUsers && !usersError })
   const filteredUsers = useMemo(
     () => users.filter((user) => roleFilter === 'all' || String(user.role || '').trim() === roleFilter),
     [users, roleFilter]

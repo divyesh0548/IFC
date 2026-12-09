@@ -22,6 +22,7 @@ import {
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { apiUrl } from '../../config/api'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import {
   getFieldValue,
   classifyNatureOfControl,
@@ -168,17 +169,18 @@ function ControlDispersionDashboard() {
   const navigate = useNavigate()
   const { companyIdentifier } = useAuth()
   const [dashboardStats, setDashboardStats] = useState(EMPTY_STATS)
-  const [filterActive, setFilterActive] = useState('all')
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all')
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all')
-  const [filterApprovalStatus, setFilterApprovalStatus] = useState('all')
-  const [filterUnit, setFilterUnit] = useState('all')
-  const [filterConclusion, setFilterConclusion] = useState('all')
+  const [filterActive, setFilterActive] = usePersistentFilterState('company_co', 'control-dispersion', 'activity', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('company_co', 'control-dispersion', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('company_co', 'control-dispersion', 'financial-year', 'all')
+  const [filterApprovalStatus, setFilterApprovalStatus] = usePersistentFilterState('company_co', 'control-dispersion', 'approval-status', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState('company_co', 'control-dispersion', 'unit', 'all')
+  const [filterConclusion, setFilterConclusion] = usePersistentFilterState('company_co', 'control-dispersion', 'conclusion', 'all')
   const [conclusionOptions, setConclusionOptions] = useState([])
   const [financialYearOptions, setFinancialYearOptions] = useState([])
   const [mappedUnits, setMappedUnits] = useState([])
   const [unclassifiedAlertDismissed, setUnclassifiedAlertDismissed] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [dashboardFiltersReady, setDashboardFiltersReady] = useState(false)
   const [chartStatsLoading, setChartStatsLoading] = useState(true)
   const [businessProcessSummaryLoading, setBusinessProcessSummaryLoading] = useState(true)
   const [allRacms, setAllRacms] = useState([])
@@ -202,6 +204,7 @@ function ControlDispersionDashboard() {
           setMappedUnits(Array.isArray(data.data?.units) ? data.data.units : [])
           setFinancialYearOptions(Array.isArray(data.data?.financialYears) ? data.data.financialYears : [])
           setConclusionOptions(Array.isArray(data.data?.conclusions) ? data.data.conclusions : [])
+          setDashboardFiltersReady(true)
           return
         }
 
@@ -428,6 +431,20 @@ function ControlDispersionDashboard() {
       .map((form) => String(getFieldValue(form, 'business_process', 'businessProcess') || '').trim())
       .filter(Boolean)
   )].sort((left, right) => left.localeCompare(right))
+  useValidatePersistentFilter(filterActive, setFilterActive, ['all', 'active', 'inactive'])
+  useValidatePersistentFilter(filterApprovalStatus, setFilterApprovalStatus, ['all', 'Approved', 'Rejected', 'Pending', 'Sent for Approval'])
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessOptions, {
+    ready: !businessProcessSummaryLoading,
+  })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, {
+    ready: dashboardFiltersReady,
+  })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, normalizedMappedUnits.map((unit) => unit.unitId), {
+    ready: dashboardFiltersReady,
+  })
+  useValidatePersistentFilter(filterConclusion, setFilterConclusion, conclusionOptions, {
+    ready: dashboardFiltersReady,
+  })
   const controlCombinationCounts = countControlsByCombination(allRacms, dashboardFilters)
   const locallyComputedUnclassifiedCount = countUnclassifiedControls(allRacms, dashboardFilters)
   const unclassifiedControlsCount = Math.max(

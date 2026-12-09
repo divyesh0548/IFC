@@ -32,6 +32,7 @@ import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { API_BASE_URL } from '../../config/api'
 import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import ControlNumberSearchRow from '../../components/ControlNumberSearchRow'
 
 function User_dashboard() {
@@ -39,20 +40,20 @@ function User_dashboard() {
   const { email: userEmail } = useAuth()
   const [forms, setForms] = useState([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('all')
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all')
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all')
-  const [filterUnit, setFilterUnit] = useState('all')
-  const [filterConclusion, setFilterConclusion] = useState('all')
-  const [controlNumberInput, setControlNumberInput] = useState('')
-  const [controlNumberFilter, setControlNumberFilter] = useState('')
+  const [filter, setFilter] = usePersistentFilterState('user', 'racm-dashboard', 'status', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('user', 'racm-dashboard', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('user', 'racm-dashboard', 'financial-year', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState('user', 'racm-dashboard', 'unit', 'all')
+  const [filterConclusion, setFilterConclusion] = usePersistentFilterState('user', 'racm-dashboard', 'conclusion', 'all')
+  const [controlNumberInput, setControlNumberInput] = usePersistentFilterState('user', 'racm-dashboard', 'control-number-input', '')
+  const [controlNumberFilter, setControlNumberFilter] = usePersistentFilterState('user', 'racm-dashboard', 'control-number', '')
   const [conclusionOptions, setConclusionOptions] = useState([])
   const [financialYearOptions, setFinancialYearOptions] = useState([])
   const [unitOptions, setUnitOptions] = useState([])
   const [cellWordWrap, setCellWordWrap] = useState(false)
   const [actionRequiredAlertDismissed, setActionRequiredAlertDismissed] = useState(false)
   const [actionRequiredDialogOpen, setActionRequiredDialogOpen] = useState(false)
-  const { businessProcessOptions } = useBusinessProcesses()
+  const { businessProcessOptions, loading: businessProcessesLoading } = useBusinessProcesses()
 
   useSyncGlobalLoading(loading)
 
@@ -82,6 +83,14 @@ function User_dashboard() {
     if (!normalized) return 'None'
     return normalized.charAt(0).toUpperCase() + normalized.slice(1)
   }
+
+  useValidatePersistentFilter(filter, setFilter, ['all', 'pending', 'sent for approval', 'approved', 'rejected'])
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessOptions, {
+    ready: !businessProcessesLoading,
+  })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, { ready: !loading })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, unitOptions.map((unit) => unit.unitId), { ready: !loading })
+  useValidatePersistentFilter(filterConclusion, setFilterConclusion, conclusionOptions, { ready: !loading })
 
   useEffect(() => {
     if (userEmail) {

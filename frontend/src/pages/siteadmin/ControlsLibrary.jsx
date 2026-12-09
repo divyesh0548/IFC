@@ -21,6 +21,7 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import ManagementPageHeader from '../../components/ManagementPageHeader'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import {
   getManagementTableBorderColor,
   getManagementTableContainerSx,
@@ -47,10 +48,11 @@ function ControlsLibrary() {
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [businessProcessFilter, setBusinessProcessFilter] = useState('all')
-  const [subProcessFilter, setSubProcessFilter] = useState('all')
+  const [businessProcessFilter, setBusinessProcessFilter] = usePersistentFilterState('siteadmin', 'controls-library', 'business-process', 'all')
+  const [subProcessFilter, setSubProcessFilter] = usePersistentFilterState('siteadmin', 'controls-library', 'sub-process', 'all')
   const [subProcessOptions, setSubProcessOptions] = useState([])
   const [subProcessesLoading, setSubProcessesLoading] = useState(false)
+  const [subProcessOptionsReady, setSubProcessOptionsReady] = useState(false)
 
   useSyncGlobalLoading(loading || subProcessesLoading)
 
@@ -112,10 +114,12 @@ function ControlsLibrary() {
     const fetchSubProcesses = async () => {
       if (businessProcessFilter === 'all') {
         setSubProcessOptions([])
+        setSubProcessOptionsReady(true)
         return
       }
 
       setSubProcessesLoading(true)
+      setSubProcessOptionsReady(false)
       try {
         const response = await fetch(
           apiUrl(
@@ -128,6 +132,7 @@ function ControlsLibrary() {
 
         if (response.ok && data.success) {
           setSubProcessOptions(Array.isArray(data.data) ? data.data : [])
+          setSubProcessOptionsReady(true)
         } else {
           setSubProcessOptions([])
         }
@@ -159,6 +164,14 @@ function ControlsLibrary() {
 
   // When filtering by BP, options come from API; also seed from current rows for all-view BP dropdown.
   const [allBusinessProcesses, setAllBusinessProcesses] = useState([])
+  const [allBusinessProcessesReady, setAllBusinessProcessesReady] = useState(false)
+
+  useValidatePersistentFilter(businessProcessFilter, setBusinessProcessFilter, allBusinessProcesses, {
+    ready: allBusinessProcessesReady,
+  })
+  useValidatePersistentFilter(subProcessFilter, setSubProcessFilter, subProcessOptions, {
+    ready: businessProcessFilter === 'all' || subProcessOptionsReady,
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -176,6 +189,7 @@ function ControlsLibrary() {
               .filter(Boolean)
               .sort((a, b) => a.localeCompare(b))
           )
+          setAllBusinessProcessesReady(true)
         }
       } catch (err) {
         console.error('Fetch controls library summary error:', err)

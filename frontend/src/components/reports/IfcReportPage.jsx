@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import IfcReportView from './IfcReportView'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 
 function IfcReportPage({
   endpoint,
@@ -12,10 +13,16 @@ function IfcReportPage({
   pptxDataEndpoint,
   financialYearFilter = false,
 }) {
+  const persistenceRole = endpoint.startsWith('/api/company-admin/') ? 'company_admin' : 'company_co'
   const [data, setData] = useState(null)
-  const [selectedFinancialYear, setSelectedFinancialYear] = useState('')
+  const [selectedFinancialYear, setSelectedFinancialYear] = usePersistentFilterState(persistenceRole, 'ifc-report', 'financial-year', '')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  useValidatePersistentFilter(selectedFinancialYear, setSelectedFinancialYear, data?.financialYears || [], {
+    defaultValue: '',
+    ready: Boolean(data),
+  })
 
   useSyncGlobalLoading(loading)
 
@@ -49,14 +56,13 @@ function IfcReportPage({
 
   const handleFinancialYearChange = (financialYear) => {
     setSelectedFinancialYear(financialYear)
-    fetchReport(financialYear)
   }
 
   const handleRefresh = () => fetchReport(selectedFinancialYear)
 
   useEffect(() => {
-    fetchReport()
-  }, [fetchReport])
+    fetchReport(selectedFinancialYear)
+  }, [fetchReport, selectedFinancialYear])
 
   return (
     <IfcReportView

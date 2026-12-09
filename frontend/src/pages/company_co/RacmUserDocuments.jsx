@@ -26,6 +26,7 @@ import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { apiUrl, API_BASE_URL } from '../../config/api'
 import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { getRacmProcessOwnerDisplayValue } from '../../racmFormDetailFields'
 import RacmUserDocumentsDialog from '../../components/racm/RacmUserDocumentsDialog'
 import ControlNumberSearchRow from '../../components/ControlNumberSearchRow'
@@ -44,21 +45,42 @@ function RacmUserDocuments() {
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE)
   const [totalCount, setTotalCount] = useState(0)
-  const [filterActive, setFilterActive] = useState('all')
-  const [filterStatus, setFilterStatus] = useState('all')
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all')
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all')
-  const [filterUnit, setFilterUnit] = useState('all')
-  const [filterConclusion, setFilterConclusion] = useState('all')
+  const [filterActive, setFilterActive] = usePersistentFilterState('company_co', 'racm-documents', 'activity', 'all')
+  const [filterStatus, setFilterStatus] = usePersistentFilterState('company_co', 'racm-documents', 'status', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('company_co', 'racm-documents', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('company_co', 'racm-documents', 'financial-year', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState('company_co', 'racm-documents', 'unit', 'all')
+  const [filterConclusion, setFilterConclusion] = usePersistentFilterState('company_co', 'racm-documents', 'conclusion', 'all')
   const [conclusionOptions, setConclusionOptions] = useState([])
   const [coordinatorUnits, setCoordinatorUnits] = useState([])
   const [financialYearOptions, setFinancialYearOptions] = useState([])
+  const [financialYearOptionsReady, setFinancialYearOptionsReady] = useState(false)
+  const [coordinatorUnitsReady, setCoordinatorUnitsReady] = useState(false)
   const [cellWordWrap, setCellWordWrap] = useState(false)
-  const [controlNumberInput, setControlNumberInput] = useState('')
-  const [controlNumberFilter, setControlNumberFilter] = useState('')
+  const [controlNumberInput, setControlNumberInput] = usePersistentFilterState('company_co', 'racm-documents', 'control-number-input', '')
+  const [controlNumberFilter, setControlNumberFilter] = usePersistentFilterState('company_co', 'racm-documents', 'control-number', '')
   const [loading, setLoading] = useState(true)
   const [selectedForm, setSelectedForm] = useState(null)
-  const { businessProcessOptions } = useBusinessProcesses()
+  const { businessProcessOptions, loading: businessProcessesLoading } = useBusinessProcesses()
+
+  useValidatePersistentFilter(filterActive, setFilterActive, ['all', 'active', 'inactive'])
+  useValidatePersistentFilter(filterStatus, setFilterStatus, ['all', 'Approved', 'Rejected', 'Pending', 'Sent for Approval'])
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessOptions, {
+    ready: !businessProcessesLoading,
+  })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, {
+    ready: financialYearOptionsReady,
+  })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, coordinatorUnits.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean), {
+    ready: coordinatorUnitsReady,
+  })
+  useValidatePersistentFilter(filterConclusion, setFilterConclusion, [
+    ...conclusionOptions,
+    ...forms.map((form) => {
+      const value = String(form.control_design_conclusion || '').trim()
+      return value ? value.charAt(0).toUpperCase() + value.slice(1) : 'None'
+    }),
+  ], { ready: !loading })
 
   useSyncGlobalLoading(loading)
 
@@ -212,7 +234,6 @@ function RacmUserDocuments() {
         const parsed = JSON.parse(cached)
         if (Array.isArray(parsed) && parsed.length > 0) {
           setFinancialYearOptions(parsed)
-          return
         }
       }
     } catch (error) {
@@ -229,6 +250,7 @@ function RacmUserDocuments() {
       if (response.ok && data.success) {
         const years = extractUniqueFinancialYears(data.data)
         setFinancialYearOptions(years)
+        setFinancialYearOptionsReady(true)
         localStorage.setItem(storageKey, JSON.stringify(years))
       }
     } catch (error) {
@@ -249,12 +271,14 @@ function RacmUserDocuments() {
           ? data.data.currentCoordinatorUnits
           : []
         setCoordinatorUnits(assignedUnits)
+        setCoordinatorUnitsReady(true)
         setFilterUnit((current) => {
           if (current === 'all') return current
           return assignedUnits.some((unit) => unit.unit_id === current) ? current : 'all'
         })
       } else {
         setCoordinatorUnits([])
+        setCoordinatorUnitsReady(true)
       }
     } catch (error) {
       console.error('Error fetching coordinator units:', error)

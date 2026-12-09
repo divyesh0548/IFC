@@ -40,6 +40,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { apiUrl, API_BASE_URL } from '../../config/api'
 import { isCoordinatorAssignedRacm, getRacmReassignmentBlockMessage, hasValidProcessOwnerAssignment } from '../../racmFormDetailFields'
 import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import ApproverAssignmentHelpDialog from '../../components/approver/ApproverAssignmentHelpDialog'
 
 function isApproverBulkAssignableRacm(form) {
@@ -115,15 +116,17 @@ function RacmAssignment() {
   const theme = useTheme()
   const { companyIdentifier } = useAuth()
   const [forms, setForms] = useState([])
-  const [assignmentTarget, setAssignmentTarget] = useState('process_owner')
-  const [filterAssignment, setFilterAssignment] = useState('all') // 'all' | 'assigned' | 'unassigned'
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all') // 'all' or specific business process
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all') // 'all' or specific financial year
-  const [filterUnit, setFilterUnit] = useState('all') // 'all' or specific unit_id
-  const [filterActive, setFilterActive] = useState('all') // 'all' | 'active' | 'inactive'
-  const [filterApprovalStatus, setFilterApprovalStatus] = useState('all') // 'all' | 'Pending' | 'Sent for Approval' | 'Approved' | 'Rejected'
+  const [assignmentTarget, setAssignmentTarget] = usePersistentFilterState('company_co', 'racm-assignment', 'assignment-target', 'process_owner')
+  const [filterAssignment, setFilterAssignment] = usePersistentFilterState('company_co', 'racm-assignment', 'assignment', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('company_co', 'racm-assignment', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('company_co', 'racm-assignment', 'financial-year', 'all')
+  const [filterUnit, setFilterUnit, unitFilterWasStored] = usePersistentFilterState('company_co', 'racm-assignment', 'unit', 'all')
+  const [filterActive, setFilterActive] = usePersistentFilterState('company_co', 'racm-assignment', 'activity', 'all')
+  const [filterApprovalStatus, setFilterApprovalStatus] = usePersistentFilterState('company_co', 'racm-assignment', 'approval-status', 'all')
   const [financialYearOptions, setFinancialYearOptions] = useState([])
+  const [financialYearOptionsReady, setFinancialYearOptionsReady] = useState(false)
   const [coordinatorUnits, setCoordinatorUnits] = useState([])
+  const [coordinatorUnitsReady, setCoordinatorUnitsReady] = useState(false)
   const [cellWordWrap, setCellWordWrap] = useState(false)
   const [assignmentHelpOpen, setAssignmentHelpOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -146,7 +149,20 @@ function RacmAssignment() {
   const pendingSelfAssignEligibleRef = useRef([])
   const pendingReplaceApproverRef = useRef(null)
   const bulkAssignmentContainerRef = useRef(null)
-  const { businessProcessOptions } = useBusinessProcesses()
+  const { businessProcessOptions, loading: businessProcessesLoading } = useBusinessProcesses()
+  useValidatePersistentFilter(assignmentTarget, setAssignmentTarget, ['process_owner', 'approver'])
+  useValidatePersistentFilter(filterAssignment, setFilterAssignment, ['all', 'assigned', 'unassigned'])
+  useValidatePersistentFilter(filterActive, setFilterActive, ['all', 'active', 'inactive'])
+  useValidatePersistentFilter(filterApprovalStatus, setFilterApprovalStatus, ['all', 'Pending', 'Sent for Approval', 'Approved', 'Rejected'])
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessOptions, {
+    ready: !businessProcessesLoading,
+  })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, {
+    ready: financialYearOptionsReady,
+  })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, coordinatorUnits.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean), {
+    ready: coordinatorUnitsReady,
+  })
   useSyncGlobalLoading(loading || updatingAssignment)
   const getFormUnitId = (form) => String(form?.unit_id || '').trim()
   const isFormActive = (form) => Boolean(form?.active)
@@ -280,15 +296,18 @@ function RacmAssignment() {
             ? data.data.currentCoordinatorUnits
           : []
         setCoordinatorUnits(units)
-        if (units.length === 1) {
+        setCoordinatorUnitsReady(true)
+        if (units.length === 1 && !unitFilterWasStored) {
           setFilterUnit(units[0].unit_id || 'all')
         }
       } else {
         setCoordinatorUnits([])
+        setCoordinatorUnitsReady(true)
       }
     } catch (error) {
       console.error('Error fetching coordinator units:', error)
       setCoordinatorUnits([])
+      setCoordinatorUnitsReady(false)
     }
   }
 
@@ -300,7 +319,6 @@ function RacmAssignment() {
         const parsed = JSON.parse(cached)
         if (Array.isArray(parsed) && parsed.length > 0) {
           setFinancialYearOptions(parsed)
-          return
         }
       }
     } catch (error) {
@@ -317,6 +335,7 @@ function RacmAssignment() {
       if (response.ok && data.success) {
         const years = extractUniqueFinancialYears(data.data)
         setFinancialYearOptions(years)
+        setFinancialYearOptionsReady(true)
         localStorage.setItem(storageKey, JSON.stringify(years))
       }
     } catch (error) {

@@ -25,6 +25,7 @@ import { useTheme } from '@mui/material/styles'
 import * as XLSX from 'xlsx'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { DASHBOARD_PAGE_OUTER_SX, DASHBOARD_PAPER_SX, PAGE_SUBHEADER_TEXT_SX } from '../../uiConstants'
 import { getFieldValue } from './dashboardClassificationUtils'
 import { toast } from 'react-hot-toast'
@@ -187,10 +188,10 @@ function RiskAnalysis() {
   const [rows, setRows] = useState([])
   const [unitOptions, setUnitOptions] = useState([])
   const [scopeRows, setScopeRows] = useState([])
-  const [filterUnits, setFilterUnits] = useState([])
-  const [filterBusinessProcesses, setFilterBusinessProcesses] = useState([])
-  const [filterFinancialYears, setFilterFinancialYears] = useState([])
-  const [filterGenerationStatus, setFilterGenerationStatus] = useState('')
+  const [filterUnits, setFilterUnits] = usePersistentFilterState('company_co', 'risk-analysis', 'units', [])
+  const [filterBusinessProcesses, setFilterBusinessProcesses] = usePersistentFilterState('company_co', 'risk-analysis', 'business-processes', [])
+  const [filterFinancialYears, setFilterFinancialYears] = usePersistentFilterState('company_co', 'risk-analysis', 'financial-years', [])
+  const [filterGenerationStatus, setFilterGenerationStatus] = usePersistentFilterState('company_co', 'risk-analysis', 'generation-status', '')
   const [listTick, setListTick] = useState(0)
   const [regenConfirmOpen, setRegenConfirmOpen] = useState(false)
   const [pendingGenerate, setPendingGenerate] = useState(null)
@@ -202,6 +203,24 @@ function RiskAnalysis() {
     () => financialYearsForScope(scopeRows, filterUnits, filterBusinessProcesses),
     [scopeRows, filterUnits, filterBusinessProcesses]
   )
+  useValidatePersistentFilter(filterUnits, setFilterUnits, unitOptions.map((unit) => String(unit.unit_id || '').trim()).filter(Boolean), {
+    defaultValue: [],
+    ready: !loading,
+    multiple: true,
+  })
+  useValidatePersistentFilter(filterBusinessProcesses, setFilterBusinessProcesses, businessProcessOptions, {
+    defaultValue: [],
+    ready: !loading,
+    multiple: true,
+  })
+  useValidatePersistentFilter(filterFinancialYears, setFilterFinancialYears, financialYearOptions, {
+    defaultValue: [],
+    ready: !loading,
+    multiple: true,
+  })
+  useValidatePersistentFilter(filterGenerationStatus, setFilterGenerationStatus, ['', 'generated', 'not_generated'], {
+    defaultValue: '',
+  })
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(10)
   const [totalCount, setTotalCount] = useState(0)

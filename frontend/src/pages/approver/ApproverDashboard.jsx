@@ -35,9 +35,16 @@ import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { apiUrl } from '../../config/api'
 import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { formatIndianDateTime as formatIndianDateTimeShared, parseDateValue } from '../../lib/dateTime'
 import ControlNumberSearchRow from '../../components/ControlNumberSearchRow'
 import RacmExportOptions from '../../components/reports/RacmExportOptions'
+
+function formatConclusion(value) {
+  const normalized = String(value || '').trim()
+  if (!normalized) return 'None'
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1)
+}
 
 function ApproverDashboard() {
   const theme = useTheme()
@@ -46,22 +53,39 @@ function ApproverDashboard() {
   const [approver, setApprover] = useState(null)
   const [forms, setForms] = useState([])
   const [financialYearOptions, setFinancialYearOptions] = useState([])
+  const [financialYearOptionsReady, setFinancialYearOptionsReady] = useState(false)
   const [loading, setLoading] = useState(true)
   useSyncGlobalLoading(loading)
-  const [filterStatus, setFilterStatus] = useState('sent for approval') // awaiting approver action
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all')
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all')
-  const [filterUnit, setFilterUnit] = useState('all')
-  const [filterConclusion, setFilterConclusion] = useState('all')
+  const [filterStatus, setFilterStatus] = usePersistentFilterState('approver', 'racm-dashboard', 'status', 'sent for approval')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState('approver', 'racm-dashboard', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState('approver', 'racm-dashboard', 'financial-year', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState('approver', 'racm-dashboard', 'unit', 'all')
+  const [filterConclusion, setFilterConclusion] = usePersistentFilterState('approver', 'racm-dashboard', 'conclusion', 'all')
   const [conclusionOptions, setConclusionOptions] = useState([])
   const [mappedUnits, setMappedUnits] = useState([])
+  const [mappedUnitsReady, setMappedUnitsReady] = useState(false)
   const [cellWordWrap, setCellWordWrap] = useState(false)
   const [actionRequiredAlertDismissed, setActionRequiredAlertDismissed] = useState(false)
   const [actionRequiredDialogOpen, setActionRequiredDialogOpen] = useState(false)
-  const [controlNumberInput, setControlNumberInput] = useState('')
-  const [controlNumberFilter, setControlNumberFilter] = useState('')
+  const [controlNumberInput, setControlNumberInput] = usePersistentFilterState('approver', 'racm-dashboard', 'control-number-input', '')
+  const [controlNumberFilter, setControlNumberFilter] = usePersistentFilterState('approver', 'racm-dashboard', 'control-number', '')
   const showUnitContext = mappedUnits.length > 1
-  const { businessProcessOptions } = useBusinessProcesses()
+  const { businessProcessOptions, loading: businessProcessesLoading } = useBusinessProcesses()
+
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessOptions, {
+    ready: !businessProcessesLoading,
+  })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, mappedUnits.map((unit) => String(unit.unit_id || unit.id || '').trim()).filter(Boolean), {
+    ready: mappedUnitsReady,
+  })
+  useValidatePersistentFilter(filterStatus, setFilterStatus, ['all', 'sent for approval', 'pending', 'approved', 'rejected'])
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, {
+    ready: financialYearOptionsReady,
+  })
+  useValidatePersistentFilter(filterConclusion, setFilterConclusion, [
+    ...conclusionOptions,
+    ...forms.map((form) => formatConclusion(form.control_design_conclusion)),
+  ], { ready: !loading })
 
   const getDistinctFinancialYears = (rows) => {
     return [...new Set(
@@ -117,12 +141,6 @@ function ApproverDashboard() {
     }
   }, [approver, filterUnit])
 
-  useEffect(() => {
-    if (filterFinancialYear !== 'all' && !financialYearOptions.includes(filterFinancialYear)) {
-      setFilterFinancialYear('all')
-    }
-  }, [financialYearOptions, filterFinancialYear])
-
   const bootstrapFilterOptions = async () => {
     try {
       const response = await fetch(getApproverControlFormsUrl(), {
@@ -139,6 +157,7 @@ function ApproverDashboard() {
 
       const years = getDistinctFinancialYears(data.data)
       setFinancialYearOptions(years)
+      setFinancialYearOptionsReady(true)
       localStorage.setItem(STORAGE_KEYS.approverFinancialYears, JSON.stringify(years))
     } catch (error) {
       console.error('Error loading approver filter options:', error)
@@ -155,12 +174,15 @@ function ApproverDashboard() {
 
       if (response.ok && data.success) {
         setMappedUnits(Array.isArray(data.data?.mapped_units) ? data.data.mapped_units : [])
+        setMappedUnitsReady(true)
       } else {
         setMappedUnits([])
+        setMappedUnitsReady(false)
       }
     } catch (error) {
       console.error('Error loading approver units:', error)
       setMappedUnits([])
+      setMappedUnitsReady(false)
     }
   }
 
@@ -189,12 +211,6 @@ function ApproverDashboard() {
       return raw === 'rejected'
     }
     return true
-  }
-
-  const formatConclusion = (value) => {
-    const normalized = String(value || '').trim()
-    if (!normalized) return 'None'
-    return normalized.charAt(0).toUpperCase() + normalized.slice(1)
   }
 
   const formatSentForApprovalDateTime = (value) => {

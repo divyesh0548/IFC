@@ -30,6 +30,7 @@ import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { getRacmProcessOwnerDisplayValue } from '../../racmFormDetailFields'
 import RacmUserDocumentsDialog from '../../components/racm/RacmUserDocumentsDialog'
 import ControlNumberSearchRow from '../../components/ControlNumberSearchRow'
+import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
 import { toast } from 'react-hot-toast'
 
 const DEFAULT_ROWS_PER_PAGE = 10
@@ -71,22 +72,23 @@ function AuditorRacmDashboard() {
   const theme = useTheme()
   const navigate = useNavigate()
   const location = useLocation()
+  const isCompanyAdminView = location.pathname.startsWith('/company_admin')
+  const persistenceRole = isCompanyAdminView ? 'company_admin' : 'auditor'
   const [forms, setForms] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [filterActive, setFilterActive] = useState('all')
-  const [filterStatus, setFilterStatus] = useState('all')
-  const [filterBusinessProcess, setFilterBusinessProcess] = useState('all')
-  const [filterFinancialYear, setFilterFinancialYear] = useState('all')
-  const [filterCompany, setFilterCompany] = useState('all')
-  const [filterUnit, setFilterUnit] = useState('all')
+  const [filterActive, setFilterActive] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'activity', 'all')
+  const [filterStatus, setFilterStatus] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'status', 'all')
+  const [filterBusinessProcess, setFilterBusinessProcess] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'business-process', 'all')
+  const [filterFinancialYear, setFilterFinancialYear] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'financial-year', 'all')
+  const [filterCompany, setFilterCompany] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'company', 'all')
+  const [filterUnit, setFilterUnit] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'unit', 'all')
   const [cellWordWrap, setCellWordWrap] = useState(false)
-  const [controlNumberInput, setControlNumberInput] = useState('')
-  const [controlNumberFilter, setControlNumberFilter] = useState('')
+  const [controlNumberInput, setControlNumberInput] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'control-number-input', '')
+  const [controlNumberFilter, setControlNumberFilter] = usePersistentFilterState(persistenceRole, 'racm-dashboard', 'control-number', '')
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE)
   const [documentForm, setDocumentForm] = useState(null)
-  const isCompanyAdminView = location.pathname.startsWith('/company_admin')
   const racmEndpoint = isCompanyAdminView ? '/api/company-admin/racm-dashboard/racms' : '/api/auditor/racms'
   const detailPathPrefix = isCompanyAdminView ? '/company_admin/form/' : '/auditor/form/'
 
@@ -183,6 +185,24 @@ function AuditorRacmDashboard() {
         ]
       }),
   ).values()], [scopedFormsForUnits])
+
+  const filterOptionsReady = !loading && !error
+  useValidatePersistentFilter(filterActive, setFilterActive, ['all', 'active', 'inactive'])
+  useValidatePersistentFilter(filterStatus, setFilterStatus, [...new Set(forms.map((form) => formatApprovalStatus(form.status)))], {
+    ready: filterOptionsReady,
+  })
+  useValidatePersistentFilter(filterBusinessProcess, setFilterBusinessProcess, businessProcessFilterOptions, {
+    ready: filterOptionsReady,
+  })
+  useValidatePersistentFilter(filterFinancialYear, setFilterFinancialYear, financialYearOptions, {
+    ready: filterOptionsReady,
+  })
+  useValidatePersistentFilter(filterCompany, setFilterCompany, companyOptions.map((option) => option.value), {
+    ready: filterOptionsReady,
+  })
+  useValidatePersistentFilter(filterUnit, setFilterUnit, unitOptions.map((option) => option.value), {
+    ready: filterOptionsReady && (isCompanyAdminView || filterCompany !== 'all'),
+  })
 
   useEffect(() => {
     if (filterCompany === 'all') return
