@@ -1,3 +1,4 @@
+const { devLog } = require('../../utils/logger');
 const { hasAutomaticFailureSchema, getAutoFailGraceDays } = require('../../utils/racm_failure');
 /**
  * Reminder emails for process owners on ineffective RACMs pending deficiency response.
@@ -190,7 +191,7 @@ async function runIneffectiveReminderEmails() {
           continue;
         }
         const updatedAt = await updateIneffectiveReminderDatetime(client, form.form_id, { trackCount: trackingReady });
-        console.log(
+        devLog(
           `[ineffective_reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, last ineffective_reminder_datetime=${
             formatReminderTimestampForLog(updatedAt) || 'null'
           } (interval=${intervalDays}d)`

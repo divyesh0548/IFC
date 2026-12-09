@@ -273,7 +273,7 @@ Env: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET_
 
 `backend/utils/send_email.js` uses Nodemailer with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, optional `SMTP_FROM`.
 
-Used for authentication flows, RACM lifecycle notifications, reminders, and siteadmin user-query alerts. Frontend base links for deep links often use `VITE_FRONTEND_URL` / `FRONTEND_URL`.
+Used for authentication flows, RACM lifecycle notifications, reminders, and siteadmin user-query alerts. Frontend links in emails use the backend `FRONTEND_URL` setting.
 
 ---
 
@@ -326,7 +326,8 @@ Common variables (see `backend/.env`; do not commit secrets):
 **Admin bootstrap:** `ADMIN_EMAIL_ID`, `ADMIN_PASSWORD`  
 **AWS / SMTP / Ollama:** as listed above  
 **Reminders:** `APPROVER_*`, `INEFFECTIVE_*`, `DEFICIENCY_REVIEW_*`  
-**Frontend:** `VITE_BACKEND_URL`, `VITE_FRONTEND_URL`  
+- **Frontend build:** `VITE_BACKEND_URL`
+- **Backend runtime:** `FRONTEND_URL`
 **Runtime:** `NODE_ENV`, `PORT`
 
 When running the app with the root `docker-compose.yml`, the backend connects to the AI Summary API at `http://host.docker.internal:5001` by default. This lets the backend container reach the API published on the host; override it with `IFC_AI_SUMMARY_API_URL` if the API is hosted elsewhere. When running the Node backend directly on the host, configure `AI_SUMMARY_API_URL` in `backend/.env` (for example, `http://127.0.0.1:5001`).

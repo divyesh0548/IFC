@@ -14,3 +14,6 @@ Whether to include AI insights into reports? Because they are too long and not s
 
 
 Save the creator (company admin or coordinator) in the user's metadata.
+
+There is limit of 20 docs in one request for process owner. Discuss this.
+

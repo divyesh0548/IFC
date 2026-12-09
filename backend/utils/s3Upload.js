@@ -1,6 +1,7 @@
 const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, DeleteObjectsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 require('dotenv').config();
+const { devLog } = require('./logger');
 
 // Get AWS credentials from environment
 const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID;
@@ -23,7 +24,7 @@ const s3Client = new S3Client({
   },
 });
 
-console.log(`S3 Client initialized - Region: ${AWS_REGION}, Bucket: ${BUCKET_NAME}`);
+devLog(`S3 Client initialized - Region: ${AWS_REGION}, Bucket: ${BUCKET_NAME}`);
 
 /**
  * Upload a file buffer to S3
@@ -54,10 +55,11 @@ async function uploadFileToS3(fileBuffer, fileName, folderPath = 'IFC/control_fo
     
     await s3Client.send(command);
     
-    console.log(`✓ File uploaded to S3: ${s3Key}`);
+    devLog('File uploaded to S3:', s3Key);
     return s3Key;
   } catch (error) {
-    console.error('Error uploading file to S3:', error);
+    console.error('S3 upload failed');
+    devLog('S3 upload error:', error);
     throw new Error(`Failed to upload file to S3: ${error.message}`);
   }
 }
@@ -94,7 +96,7 @@ async function downloadFileFromS3(s3Key) {
       Key: s3Key,
     });
     
-    console.log(`[S3 Download] Attempting to download - Bucket: ${BUCKET_NAME}, Key: ${s3Key}`);
+    devLog('[S3 Download] Attempting to download - Bucket:', BUCKET_NAME, 'Key:', s3Key);
     const response = await s3Client.send(command);
     
     if (!response.Body) {
@@ -108,14 +110,11 @@ async function downloadFileFromS3(s3Key) {
     }
     const buffer = Buffer.concat(chunks);
     
-    console.log(`[S3 Download] ✓ Successfully downloaded: ${s3Key} (Size: ${buffer.length} bytes)`);
+    devLog('[S3 Download] Successfully downloaded:', s3Key, '(Size:', buffer.length, 'bytes)');
     return buffer;
   } catch (error) {
-    console.error('[S3 Download] Error downloading file from S3:', error);
-    console.error('[S3 Download] Error name:', error.name);
-    console.error('[S3 Download] Error message:', error.message);
-    console.error('[S3 Download] Error code:', error.Code || error.$metadata?.httpStatusCode);
-    console.error('[S3 Download] Full error:', JSON.stringify(error, null, 2));
+    console.error('[S3 Download] File download failed');
+    devLog('[S3 Download] Error:', error);
     
     // Check for specific AWS errors
     if (error.name === 'NoSuchKey' || error.Code === 'NoSuchKey' || error.$metadata?.httpStatusCode === 404) {
@@ -165,18 +164,17 @@ async function deleteFileFromS3(s3Key) {
       Key: s3Key,
     });
     
-    console.log(`[S3 Delete] Attempting to delete - Bucket: ${BUCKET_NAME}, Key: ${s3Key}`);
+    devLog('[S3 Delete] Attempting to delete - Bucket:', BUCKET_NAME, 'Key:', s3Key);
     await s3Client.send(command);
     
-    console.log(`[S3 Delete] ✓ Successfully deleted: ${s3Key}`);
+    devLog('[S3 Delete] Successfully deleted:', s3Key);
   } catch (error) {
-    console.error('[S3 Delete] Error deleting file from S3:', error);
-    console.error('[S3 Delete] Error name:', error.name);
-    console.error('[S3 Delete] Error message:', error.message);
+    console.error('[S3 Delete] File deletion failed');
+    devLog('[S3 Delete] Error:', error);
     
     // Check for specific AWS errors
     if (error.name === 'NoSuchKey' || error.Code === 'NoSuchKey' || error.$metadata?.httpStatusCode === 404) {
-      console.warn(`[S3 Delete] ⚠️  File not found in S3 bucket "${BUCKET_NAME}" with key "${s3Key}" - continuing anyway`);
+      devLog('[S3 Delete] File not found; continuing');
       return; // Don't throw error if file doesn't exist
     } else if (error.name === 'AccessDenied' || error.Code === 'AccessDenied' || error.$metadata?.httpStatusCode === 403) {
       throw new Error(`Access denied to S3 file. Check your AWS credentials and bucket permissions.`);
@@ -239,7 +237,8 @@ async function getPresignedUrl(s3Key, expiresIn = 3600, options = {}) {
     const url = await getSignedUrl(s3Client, command, { expiresIn });
     return url;
   } catch (error) {
-    console.error('Error generating presigned URL:', error);
+    console.error('Failed to generate S3 download URL');
+    devLog('Presigned URL error:', error);
     throw new Error(`Failed to generate presigned URL: ${error.message}`);
   }
 }

@@ -216,6 +216,15 @@ function AuditorRacmDashboard() {
     setControlNumberFilter('')
   }
 
+  const handleRacmRowClick = (formId) => {
+    const detailPath = `${detailPathPrefix}${encodeURIComponent(formId)}`
+    if (isCompanyAdminView) {
+      navigate(detailPath)
+      return
+    }
+    window.open(detailPath, '_blank', 'noopener,noreferrer')
+  }
+
   const handleDownloadUserDocument = async (filePath) => {
     if (!filePath) return
     const fileName = String(filePath).split('?')[0].split('/').pop() || 'Document'
@@ -812,7 +821,7 @@ function AuditorRacmDashboard() {
                       <Box
                         component="tr"
                         key={form.form_id || form.id || index}
-                        onClick={() => navigate(`${detailPathPrefix}${form.form_id}`)}
+                        onClick={() => handleRacmRowClick(form.form_id)}
                         sx={{
                           cursor: 'pointer',
                           transition: 'background-color 0.2s',

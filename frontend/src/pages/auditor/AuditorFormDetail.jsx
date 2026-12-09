@@ -614,7 +614,7 @@ function AuditorFormDetail() {
                 >
                   {[
                     { label: 'Control Status', value: isActive ? 'Active' : 'Inactive', color: isActive ? '#10b981' : '#ef4444' },
-                    { label: 'Business Process / Financial Year', value: `BP: ${formData?.business_process || '-'}\nFY: ${formData?.financial_year || '-'}` },
+                    { label: 'Business Process / Financial Year', value: `${formData?.business_process || '-'}\n${formData?.financial_year || '-'}` },
                     { label: 'Approval Status', value: formatStatus(formData?.status), color: formData?.status === 'Approved' ? '#10b981' : formData?.status === 'Rejected' ? '#ef4444' : undefined },
                     { label: 'Company', value: formData?.company_name || formData?.company_identifier || '-' },
                   ].map((item) => (

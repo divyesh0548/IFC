@@ -1,5 +1,6 @@
 const { resetReminderDatetimeForForms } = require('../../utils/controls_reminder');
 const { pool } = require('../../utils/db');
+const { devLog } = require('../../utils/logger');
 const { logAuditEvent } = require('../../utils/auditLog');
 const { sendEmail } = require('../../utils/send_email');
 const { getCcEmailsForRacm } = require('../../utils/racm_cc_recipients');
@@ -250,12 +251,14 @@ async function notifyProcessOwnerRacmDecision(processOwnerEmail, form_id, status
     );
     const emailSent = await sendEmail(ownerTrim, emailSubject, emailBody, { cc: mergedCcEmails });
     if (emailSent) {
-      console.log(`✓ Email sent successfully to ${ownerTrim} for form ${form_id}`);
+      devLog(`Email sent successfully to ${ownerTrim} for form ${form_id}`);
     } else {
-      console.error(`⚠️  Failed to send email to ${ownerTrim} for form ${form_id}`);
+      console.error('RACM decision email failed');
+      devLog(`Failed to send email to ${ownerTrim} for form ${form_id}`);
     }
   } catch (emailError) {
-    console.error(`Error sending email to ${ownerTrim}:`, emailError);
+    console.error('RACM decision email error');
+    devLog(`Error sending email to ${ownerTrim}:`, emailError);
   }
 }
 

@@ -1,3 +1,4 @@
+const { devLog } = require('../utils/logger');
 const { hashPassword, getPasswordPepper } = require('../utils/password');
 let bootstrapPromise = null;
 let prismaClient = null;
@@ -44,7 +45,7 @@ async function ensureAdminUserFromEnv() {
   });
 
   if (existing) {
-    console.log(`[bootstrap] Admin user already exists for ${adminEmail}. Skipping.`);
+    devLog(`[bootstrap] Admin user already exists for ${adminEmail}. Skipping.`);
     return;
   }
 
@@ -60,18 +61,18 @@ async function ensureAdminUserFromEnv() {
     },
   });
 
-  console.log(`[bootstrap] Admin user created for ${adminEmail}.`);
+  devLog(`[bootstrap] Admin user created for ${adminEmail}.`);
 }
 
 async function ensureDefaultBusinessProcesses() {
   const { seedDefaultBusinessProcesses } = require('../utils/business_process_master');
   const result = await seedDefaultBusinessProcesses(DEFAULT_BUSINESS_PROCESSES);
   if (result.inserted === 0 && result.updated === 0) {
-    console.log('[bootstrap] Default business processes already present. Skipping seed.');
+    devLog('[bootstrap] Default business processes already present. Skipping seed.');
     return;
   }
 
-  console.log(`[bootstrap] Default business processes synced. Inserted: ${result.inserted}, Updated: ${result.updated}.`);
+  devLog(`[bootstrap] Default business processes synced. Inserted: ${result.inserted}, Updated: ${result.updated}.`);
 }
 
 async function ensureDefaultRacmTemplates() {
@@ -89,7 +90,7 @@ async function ensureDefaultRacmTemplates() {
     }
 
     const result = await seedDefaultTemplatesForAllUnits(client);
-    console.log(
+    devLog(
       `[bootstrap] RACM templates synced. Scanned: ${result.scanned}, Created: ${result.created}.`
     );
   } finally {

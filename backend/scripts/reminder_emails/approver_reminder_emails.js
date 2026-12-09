@@ -1,3 +1,4 @@
+const { devLog } = require('../../utils/logger');
 /**
  * Reminder emails job for approvers on RACMs pending approval.
  * Runs every 1 minute.
@@ -181,7 +182,7 @@ async function runApproverReminderEmails() {
       const sent = await sendEmail(to, subject, text, ccEmails.length ? { cc: ccEmails } : undefined);
       if (sent) {
         const updatedAt = await updateReminderToApproverDatetime(client, form.form_id);
-        console.log(
+        devLog(
           `[approver_reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, last reminder_to_approver_datetime=${
             formatReminderTimestampForLog(updatedAt) || 'null'
           } (interval=${intervalDays}d)`

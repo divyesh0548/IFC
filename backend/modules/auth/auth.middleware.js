@@ -3,6 +3,7 @@ const { decryptToken } = require('../../utils/auth_utility');
 const { pool } = require('../../utils/db');
 const { clearAuthCookies } = require('./auth.cookies');
 const { createdAtUtcSql } = require('../../utils/sqlUtcTimestamps');
+const { devLog } = require('../../utils/logger');
 
 function clearCookiesAndRespondAuthError(res, statusCode, message) {
   clearAuthCookies(res);
@@ -117,7 +118,7 @@ async function verifyCompanyCoordinator(req, res, next) {
     }
 
     req.user = user;
-    console.log('✅ Company coordinator verified successfully, user:', user.email_id, 'role:', user.role);
+    devLog('Company coordinator verified successfully, role:', user.role);
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {

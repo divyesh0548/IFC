@@ -129,6 +129,7 @@ function RacmManagementDashboard() {
   const [setDueDateValue, setSetDueDateValue] = useState('')
   const [setDueReminderFrequency, setSetDueReminderFrequency] = useState('')
   const [setDueDateSubmitting, setSetDueDateSubmitting] = useState(false)
+  const [selectingMissingDueDateForms, setSelectingMissingDueDateForms] = useState(false)
   const [alreadyScheduledCount, setAlreadyScheduledCount] = useState(0)
   const [actionsMenuAnchorEl, setActionsMenuAnchorEl] = useState(null)
   const [nonUserRoleDialogOpen, setNonUserRoleDialogOpen] = useState(false)
@@ -518,6 +519,64 @@ function RacmManagementDashboard() {
     if (replicateMode) {
       setReplicateMode(false)
       setReplicateTargetFY('')
+    }
+  }
+
+  const handleSelectFormsWithoutDueDate = async () => {
+    if (!companyIdentifier || selectingMissingDueDateForms) return
+
+    setSelectingMissingDueDateForms(true)
+    try {
+      const pageSize = 100
+      const baseUrl = new URL(
+        buildFormsListUrl({ includePagination: true, extraParams: { page: 1, page_size: pageSize } }),
+        window.location.origin
+      )
+      const missingDueDateFormIds = new Set()
+      let pageNumber = 1
+      let pageCount = 1
+
+      while (pageNumber <= pageCount) {
+        const pageUrl = new URL(baseUrl)
+        pageUrl.searchParams.set('page', String(pageNumber))
+        pageUrl.searchParams.set('page_size', String(pageSize))
+
+        const response = await fetch(pageUrl.toString(), {
+          method: 'GET',
+          credentials: 'include',
+        })
+        const data = await response.json()
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || 'Failed to find RACMs without due dates')
+        }
+
+        const pageForms = Array.isArray(data.data) ? data.data : []
+        pageForms.forEach((form) => {
+          const dueDate = form?.due_date
+          if ((dueDate === null || dueDate === undefined || String(dueDate).trim() === '') && form?.form_id) {
+            missingDueDateFormIds.add(form.form_id)
+          }
+        })
+
+        if (pageNumber === 1) {
+          const totalForms = Number(data.count || 0)
+          pageCount = Math.max(1, Math.ceil(totalForms / pageSize))
+        }
+        if (pageForms.length === 0) break
+        pageNumber += 1
+      }
+
+      setSelectedForms(missingDueDateFormIds)
+      if (missingDueDateFormIds.size > 0) {
+        toast.success(`Selected ${missingDueDateFormIds.size} RACM(s) without due dates from the filtered results`)
+      } else {
+        toast('No RACMs without due dates match the current filters.')
+      }
+    } catch (error) {
+      console.error('Error selecting RACMs without due dates:', error)
+      toast.error(error.message || 'Failed to select RACMs without due dates')
+    } finally {
+      setSelectingMissingDueDateForms(false)
     }
   }
 
@@ -2075,7 +2134,7 @@ function RacmManagementDashboard() {
                 variant="contained"
                 color="secondary"
                 size="small"
-                disabled={selectedForms.size === 0 || setDueDateSubmitting}
+                disabled={selectedForms.size === 0 || setDueDateSubmitting || selectingMissingDueDateForms}
                 onClick={(event) => {
                   event.stopPropagation()
                   if (selectedForms.size > 0) openSetDueDateDialog()
@@ -2258,6 +2317,28 @@ function RacmManagementDashboard() {
                 onCellWordWrapChange={(e) => setCellWordWrap(e.target.checked)}
                 sx={{ mb: 2.5 }}
               />
+              {setDueDateMode ? (
+                <Box sx={{ display: 'flex', justifyContent: 'flex-start', mb: 2 }}>
+                  <Tooltip title="Select every RACM without a due date that matches the current filters" arrow>
+                    <span>
+                      <Button
+                        data-racm-confirm-action
+                        variant="outlined"
+                        color="secondary"
+                        size="small"
+                        disabled={loading || selectingMissingDueDateForms || setDueDateSubmitting || totalCount === 0}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          handleSelectFormsWithoutDueDate()
+                        }}
+                        sx={{ textTransform: 'none', fontWeight: 600 }}
+                      >
+                        Select Controls with No Due Dates
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </Box>
+              ) : null}
               {totalCount === 0 ? (
                 <Box sx={{ textAlign: 'center', py: 4 }}>
                   <Typography color="text.secondary">

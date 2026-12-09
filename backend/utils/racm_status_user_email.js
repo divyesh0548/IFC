@@ -1,3 +1,4 @@
+const { devLog } = require('./logger');
 const { pool } = require('./db');
 const { sendEmail } = require('./send_email');
 const { getCcEmailsForRacm } = require('./racm_cc_recipients');
@@ -23,7 +24,7 @@ function formatDueDateDisplay(dueDate) {
 }
 
 function getPortalBaseUrl() {
-  return String(process.env.VITE_FRONTEND_URL || process.env.FRONTEND_URL || '').trim().replace(/\/$/, '');
+  return String(process.env.FRONTEND_URL || '').trim().replace(/\/$/, '');
 }
 
 function buildUserFormDetailUrl(formId) {
@@ -89,11 +90,6 @@ function buildRacmActiveUserEmail({
   const formUrl = buildUserFormDetailUrl(formId);
   const portalUrl = getPortalBaseUrl();
   const racmLink = formUrl || portalUrl || '';
-  const assignmentDetails = [
-    controlNumber ? `Control number: ${controlNumber}` : '',
-    unitName ? `Unit: ${unitName}` : '',
-    financialYear ? `Financial year: ${financialYear}` : '',
-  ].filter(Boolean).join('\n');
 
   if (customTemplate && (customTemplate.email_subject || customTemplate.email_body)) {
     const vars = {
@@ -114,7 +110,7 @@ function buildRacmActiveUserEmail({
       text: insertOwnershipChangeNote(
         customTemplate.email_body
           ? replaceTemplateVariables(customTemplate.email_body, vars)
-          : buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName, assignmentDetails })
+          : buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName })
       ),
     };
   }
@@ -122,17 +118,16 @@ function buildRacmActiveUserEmail({
   return {
     shouldSend: true,
     subject: `Your IFC testing for ${businessProcess || 'your assignment'} is ready`,
-    text: insertOwnershipChangeNote(buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName, assignmentDetails })),
+    text: insertOwnershipChangeNote(buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName })),
   };
 }
 
-function buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName, assignmentDetails }) {
+function buildDefaultActiveEmailBody({ recipientName, businessProcess, formattedDueDate, formUrl, portalUrl, coordinatorCompanyDisplayName }) {
   return `Hi ${recipientName},
 
 Hope you're having a good week!
 
 I'm reaching out because your Internal Financial Controls assignment for ${businessProcess || 'your business process'} is now ready in the system. Nothing complicated; we just need your help to keep things moving.
-${assignmentDetails ? `\n${assignmentDetails}\n` : ''}
 
 Here's what we need from you:
 
@@ -142,7 +137,7 @@ Here's what we need from you:
 
 What happens next?
 
-Once you submit your evidence, our tester will review it to check if the control is operating effectively. They'll either pass or fail the control based on what they see. So the clearer your evidence, the smoother that review goes!
+Once you submit your evidence, our Auditor will review it to check if the control is operating effectively. They'll either pass or fail the control based on what they see. So the clearer your evidence, the smoother that review goes!
 
 Deadline: ${formattedDueDate}
 
@@ -296,7 +291,7 @@ async function sendInactiveRacmUserEmailForFormId(formId) {
     return false;
   }
 
-  console.log(`[racm-inactive-user-email] Email sent for form ${normalizedFormId}`);
+  devLog(`[racm-inactive-user-email] Email sent for form ${normalizedFormId}`);
   return true;
 }
 

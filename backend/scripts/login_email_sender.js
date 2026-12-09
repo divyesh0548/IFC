@@ -1,3 +1,4 @@
+const { devLog } = require('../utils/logger');
 const { pool } = require('../utils/db');
 const { sendPendingLoginEmail } = require('../utils/login_email');
 
@@ -49,7 +50,7 @@ async function runPendingLoginEmails() {
         const result = await sendPendingLoginEmail(client, row);
         if (result === 'sent') {
           sentCount += 1;
-          console.log(`[login-email] Sent login email to ${row.email_id}`);
+          devLog(`[login-email] Sent login email to ${row.email_id}`);
         } else if (result === 'failed') {
           console.warn(`[login-email] Login email pending for ${row.email_id}; SMTP send failed.`);
         }
@@ -59,7 +60,7 @@ async function runPendingLoginEmails() {
     }
 
     if (sentCount > 0) {
-      console.log(`[login-email] Sent ${sentCount}/${rows.length} pending login email(s).`);
+      devLog(`[login-email] Sent ${sentCount}/${rows.length} pending login email(s).`);
     }
   } catch (error) {
     console.error('[login-email] Pending login email job failed:', error);

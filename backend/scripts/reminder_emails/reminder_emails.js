@@ -1,3 +1,4 @@
+const { devLog } = require('../../utils/logger');
 const { getAutoFailGraceDays, hasAutomaticFailureSchema } = require('../../utils/racm_failure');
 /**
  * Reminder emails job for control_forms.
@@ -236,7 +237,7 @@ async function runReminderEmails() {
 
       if (isFinalReminder) {
         const closedAt = await recordFinalProcessOwnerReminder(client, form.form_id);
-        console.log(
+        devLog(
           `[reminder_emails] Sent final reminder to ${to} for form_id=${form.form_id}, closed cycle at ${
             formatReminderTimestampForLog(closedAt) || 'null'
           }`
@@ -245,7 +246,7 @@ async function runReminderEmails() {
       }
 
       const updated = await recordNormalProcessOwnerReminder(client, form.form_id, form.reminder_frequency);
-      console.log(
+      devLog(
         `[reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, sent_count=${
           updated?.reminder_sent_count ?? 'unknown'
         }, updated reminder_datetime to ${formatReminderTimestampForLog(updated?.reminder_datetime) || 'null'}`

@@ -349,7 +349,7 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
       .then((response) => response.json())
       .then((result) => {
         if (!active || !result?.success) return
-        setFinancialYears(result.data?.financialYears || [])
+        if (!financialYear) setFinancialYears(result.data?.financialYears || [])
         setBusinessProcesses(result.data?.businessProcesses || [])
         setBusinessProcess((current) => (result.data?.businessProcesses || []).includes(current) ? current : '')
       }).catch(() => { if (active) setBusinessProcesses([]) })
@@ -450,6 +450,8 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
         startIcon={<FileDownloadRoundedIcon />}
         onClick={() => {
           setExportAll(false)
+          setFinancialYear('')
+          setBusinessProcess('')
           setDialogOpen(true)
         }}
       >

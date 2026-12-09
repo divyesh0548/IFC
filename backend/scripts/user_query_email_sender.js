@@ -1,3 +1,4 @@
+const { devLog } = require('../utils/logger');
 const { prisma } = require('../lib/prisma');
 const { sendEmail } = require('../utils/send_email');
 const { buildUserQueryAdminEmail } = require('../utils/user_query_email');
@@ -50,7 +51,7 @@ async function runPendingUserQueryEmails() {
         where: { id: row.id },
         data: { mailSentToAdmin: true },
       });
-      console.log(`[user-query-email] Notification sent for query ${row.id}`);
+      devLog(`[user-query-email] Notification sent for query ${row.id}`);
     } catch (error) {
       console.error(`[user-query-email] Error processing query ${row.id}:`, error);
     }

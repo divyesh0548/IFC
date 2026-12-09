@@ -9,13 +9,16 @@ const INDIA_TIMEZONE = 'Asia/Kolkata'
 function getGreetingText() {
   const currentHourInIndia = Number(
     new Intl.DateTimeFormat('en-IN', {
-      hour: 'numeric',
-      hour12: false,
+      hour: '2-digit',
+      hourCycle: 'h23',
       timeZone: INDIA_TIMEZONE,
     }).format(new Date())
   )
 
-  return currentHourInIndia < 12 ? 'Good Morning' : 'Good Afternoon'
+  if (currentHourInIndia >= 5 && currentHourInIndia < 12) return 'Good Morning'
+  if (currentHourInIndia >= 12 && currentHourInIndia < 17) return 'Good Afternoon'
+  if (currentHourInIndia >= 17 && currentHourInIndia < 21) return 'Good Evening'
+  return 'Good Night'
 }
 
 function DashboardGreeting({ primarySx, displayName = '' }) {

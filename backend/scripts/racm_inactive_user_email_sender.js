@@ -1,3 +1,4 @@
+const { devLog } = require('../utils/logger');
 const { queryWithRetry } = require('../utils/db');
 const { sendEmail } = require('../utils/send_email');
 const { getCcEmailsForRacm } = require('../utils/racm_cc_recipients');
@@ -61,7 +62,7 @@ async function runPendingRacmInactiveUserEmails() {
         `,
         [row.form_id]
       );
-      console.log(`[racm-inactive-user-email] Email sent and marked for form ${row.form_id}`);
+      devLog(`[racm-inactive-user-email] Email sent and marked for form ${row.form_id}`);
     } catch (error) {
       console.error(`[racm-inactive-user-email] Error processing form ${row.form_id}:`, error);
     }

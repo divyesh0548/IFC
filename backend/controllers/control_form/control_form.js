@@ -116,6 +116,7 @@ const {
   resolveApproverForRacm,
   getControlFormApproverDetails: resolveControlFormApproverDetails,
 } = require('../../utils/approver_assignment_resolver');
+const { devLog } = require('../../utils/logger');
 const {
   VALID_RACM_ASSIGNMENT_EXISTS_SQL,
   RACM_ASSIGNMENT_COMPUTED_SELECT_SQL,
@@ -129,7 +130,7 @@ const {
   hasValidProcessOwnerAssignment,
 } = require('../../utils/racm_coordinator_assignment');
 
-console.log('✅ control_form controller loaded successfully');
+devLog('control_form controller loaded successfully');
 
 // Function to generate a random 15-character alphanumeric string
 function generateFormId() {
@@ -293,7 +294,8 @@ const CONTROL_FORMS_LIST_FROM = `
         WHEN 'UNIT' THEN 3
         ELSE 4
       END,
-      aa.created_at DESC
+      aa.created_at DESC,
+      aa.id DESC
     LIMIT 1
   ) approver_map ON TRUE
   LEFT JOIN LATERAL (
@@ -361,35 +363,42 @@ function appendControlFormsListFilters(req, options, queryParts) {
 
   let { whereClause, queryParams, paramIndex } = queryParts;
 
-  if (req.user.role === 'company_co') {
-    const coordinatorCompanyIdentifier = req.user.company_identifier;
-    if (coordinatorCompanyIdentifier) {
+  const userRole = String(req.user?.role || '').trim().toLowerCase();
+  const userCompanyIdentifier = String(req.user?.company_identifier || '').trim();
+  if (userRole === 'siteadmin' || userRole === 'auditor') {
+    if (company_identifier) {
       whereClause += ` AND cf.company_identifier = $${paramIndex}`;
-      queryParams.push(coordinatorCompanyIdentifier);
+      queryParams.push(String(company_identifier).trim());
       paramIndex += 1;
     }
-    whereClause += `
-      AND EXISTS (
-        SELECT 1
-        FROM coordinator_unit_assignments coordinator_units
-        WHERE coordinator_units.company_identifier = cf.company_identifier
-          AND coordinator_units.unit_id = cf.unit_id
-          AND LOWER(TRIM(coordinator_units.coordinator_email_id)) = LOWER(TRIM($${paramIndex}))
-      )
-    `;
-    queryParams.push(req.user.email_id);
-    paramIndex += 1;
-  } else if (req.user.role === 'company_admin') {
-    const adminCompanyIdentifier = String(req.user.company_identifier || '').trim();
-    if (adminCompanyIdentifier) {
-      whereClause += ` AND cf.company_identifier = $${paramIndex}`;
-      queryParams.push(adminCompanyIdentifier);
-      paramIndex += 1;
-    }
-  } else if (company_identifier) {
+  } else if (RACM_ACCESS_ROLES.has(userRole) && userCompanyIdentifier) {
     whereClause += ` AND cf.company_identifier = $${paramIndex}`;
-    queryParams.push(company_identifier);
+    queryParams.push(userCompanyIdentifier);
     paramIndex += 1;
+
+    if (userRole === 'company_co') {
+      whereClause += `
+        AND EXISTS (
+          SELECT 1
+          FROM coordinator_unit_assignments coordinator_units
+          WHERE coordinator_units.company_identifier = cf.company_identifier
+            AND coordinator_units.unit_id = cf.unit_id
+            AND LOWER(TRIM(coordinator_units.coordinator_email_id)) = LOWER(TRIM($${paramIndex}))
+        )
+      `;
+      queryParams.push(req.user.email_id);
+      paramIndex += 1;
+    } else if (userRole === 'user') {
+      whereClause += ` AND LOWER(TRIM(COALESCE(cf.control_owner, ''))) = LOWER(TRIM($${paramIndex}))`;
+      queryParams.push(String(req.user.email_id || '').trim());
+      paramIndex += 1;
+    } else if (userRole === 'approver') {
+      whereClause += ` AND LOWER(TRIM(COALESCE(approver_map.approver_email_id, ''))) = LOWER(TRIM($${paramIndex}))`;
+      queryParams.push(String(req.user.email_id || '').trim());
+      paramIndex += 1;
+    }
+  } else {
+    whereClause += ' AND FALSE';
   }
 
   if (unit_id) {
@@ -684,15 +693,6 @@ async function getNextGeneratedControlNumber(clientOrPool, companyIdentifier, pr
     }
   }
   return `${codePrefix}${maxNumber + 1}`;
-}
-
-
-// Test route to verify routes are working (no auth required)
-function testRoute(req, res) {
-  console.log('🧪 TEST ROUTE HIT - Routes are working!');
-  console.log('Request path:', req.path);
-  console.log('Request method:', req.method);
-  res.json({ success: true, message: 'Test route is working!', timestamp: new Date().toISOString() });
 }
 
 
@@ -1101,6 +1101,108 @@ async function getCoordinatorUnitAccessError(clientOrPool, form, user) {
   return null;
 }
 
+const RACM_ACCESS_ROLES = new Set([
+  'user',
+  'company_co',
+  'approver',
+  'company_admin',
+  'auditor',
+  'siteadmin',
+]);
+
+function getRacmListScopeError(user) {
+  const role = String(user?.role || '').trim().toLowerCase();
+  if (!RACM_ACCESS_ROLES.has(role)) {
+    return { status: 403, message: 'Access denied. Your role cannot access RACMs.' };
+  }
+  if (!['siteadmin', 'auditor'].includes(role) && !String(user?.company_identifier || '').trim()) {
+    return { status: 403, message: 'Access denied. Company scope is unavailable.' };
+  }
+  return null;
+}
+
+async function getRacmAccessError(clientOrPool, form, user) {
+  const role = String(user?.role || '').trim().toLowerCase();
+  const userEmail = String(user?.email_id || '').trim().toLowerCase();
+  const userCompany = String(user?.company_identifier || '').trim();
+  const formCompany = String(form?.company_identifier ?? form?.companyIdentifier ?? '').trim();
+
+  if (!RACM_ACCESS_ROLES.has(role)) {
+    return { status: 403, message: 'Access denied. Your role cannot access RACMs.' };
+  }
+  if (role === 'siteadmin' || role === 'auditor') return null;
+  if (!userCompany || userCompany !== formCompany) {
+    return { status: 403, message: 'Access denied. RACM is outside your company scope.' };
+  }
+
+  if (role === 'user') {
+    const ownerEmail = String(form?.control_owner ?? form?.controlOwner ?? '').trim().toLowerCase();
+    return ownerEmail === userEmail
+      ? null
+      : { status: 403, message: 'Access denied. You are not assigned as this RACM’s process owner.' };
+  }
+
+  if (role === 'company_co') {
+    return getCoordinatorUnitAccessError(clientOrPool, form, user);
+  }
+
+  if (role === 'approver') {
+    const assignedApprover = await resolveApproverForRacm(clientOrPool, {
+      companyIdentifier: formCompany,
+      unitId: form?.unit_id ?? form?.unitId,
+      businessProcess: form?.business_process ?? form?.businessProcess,
+      formId: form?.form_id ?? form?.formId,
+    });
+    if (String(assignedApprover?.approver_email_id || '').trim().toLowerCase() !== userEmail) {
+      return { status: 403, message: 'Access denied. This RACM is not assigned to you.' };
+    }
+    const inactiveMessage = getInactiveRacmApproverAccessError(form?.active);
+    if (inactiveMessage) return { status: 403, message: inactiveMessage };
+    return null;
+  }
+
+  // Company administrators have read-only access within their company.
+  // Auditor scope is global and remains read-only in authorizeRacmAccess.
+  return null;
+}
+
+async function authorizeRacmAccess(req, res, next) {
+  try {
+    const formId = String(req.params?.form_id || '').trim();
+    if (!formId) return res.status(400).json({ success: false, message: 'Form id is required' });
+
+    const result = await pool.query(
+      `
+        SELECT form_id, company_identifier, unit_id, business_process, control_owner,
+               assigned_to_coordinator, active
+        FROM control_forms
+        WHERE form_id = $1
+        LIMIT 1
+      `,
+      [formId]
+    );
+    const form = result.rows[0];
+    if (!form) return res.status(404).json({ success: false, message: 'RACM not found' });
+
+    const accessError = await getRacmAccessError(pool, form, req.user);
+    if (accessError) {
+      return res.status(accessError.status).json({ success: false, message: accessError.message });
+    }
+
+    const role = String(req.user?.role || '').trim().toLowerCase();
+    if (['company_admin', 'auditor'].includes(role) && !['GET', 'HEAD'].includes(req.method.toUpperCase())) {
+      return res.status(403).json({ success: false, message: 'Access denied. This role has read-only RACM access.' });
+    }
+
+    req.authorizedRacm = form;
+    return next();
+  } catch (error) {
+    console.error('RACM access check failed');
+    devLog('RACM access check error:', error);
+    return res.status(500).json({ success: false, message: 'Could not authorize RACM access' });
+  }
+}
+
 async function getAuthorizedControlFormForChangeRequest(clientOrPool, formId, user) {
   const result = await clientOrPool.query(
     `
@@ -1304,7 +1406,11 @@ async function queryAuthenticatedUser(emailId) {
 async function verifyAuth(req, res, next) {
   try {
     // Use unified authToken (prioritize it, but fallback to old tokens for backward compatibility)
-    const token = req.cookies.authToken || req.cookies.userAuthToken || req.cookies.approverAuthToken;
+    const token = req.cookies.authToken
+      || req.cookies.userAuthToken
+      || req.cookies.approverAuthToken
+      || req.cookies.auditorAuthToken
+      || req.cookies.siteadminAuthToken;
     
     if (!token) {
       console.error('❌ No token found in cookies');
@@ -1350,7 +1456,7 @@ async function verifyAuth(req, res, next) {
       company_identifier: user.company_identifier
     };
     
-    console.log('✅ Token verified successfully, user:', user.email_id, 'role:', user.role);
+    devLog('Token verified successfully for role:', user.role);
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
@@ -1695,7 +1801,9 @@ async function bulkImportRows(req, res) {
 // Get all RACM forms (with optional company_identifier, control_owner, active, business_process, status, financial_year, sub_process, cycle, and unit filters)
 async function listControlForms(req, res) {
   try {
-    console.log('RACM GET request filters:', req.query);
+    const scopeError = getRacmListScopeError(req.user);
+    if (scopeError) return res.status(scopeError.status).json({ success: false, message: scopeError.message });
+    devLog('RACM GET request filters:', req.query);
     const result = await getControlFormsForList(req);
     const isPaginated = result && !Array.isArray(result);
 
@@ -1727,7 +1835,9 @@ async function listControlForms(req, res) {
 
 async function listAssignmentEligible(req, res) {
   try {
-    console.log('RACM assignment-eligible GET request filters:', req.query);
+    const scopeError = getRacmListScopeError(req.user);
+    if (scopeError) return res.status(scopeError.status).json({ success: false, message: scopeError.message });
+    devLog('RACM assignment-eligible GET request filters:', req.query);
     const rows = await getControlFormsForList(req, { assignmentEligibleOnly: true });
 
     return res.status(200).json({
@@ -1748,35 +1858,22 @@ async function listAssignmentEligible(req, res) {
 // Get aggregated RACM stats (without loading full RACM rows)
 async function getControlFormsStats(req, res) {
   try {
-    const { company_identifier } = req.query;
+    const scopeError = getRacmListScopeError(req.user);
+    if (scopeError) return res.status(scopeError.status).json({ success: false, message: scopeError.message });
+    const { whereClause, queryParams } = buildControlFormsListQueryParts(req);
 
-    let targetCompanyIdentifier = company_identifier;
-
-    // Company coordinator should only see stats for their own company identifier
-    if (req.user.role === 'company_co') {
-      targetCompanyIdentifier = req.user.company_identifier;
-    }
-
-    let query = `
+    const query = `
       SELECT
-        COUNT(*)::int AS total_racms,
-        COUNT(*) FILTER (
-          WHERE LOWER(TRIM(COALESCE(status, ''))) = 'approved'
+        COUNT(DISTINCT cf.id)::int AS total_racms,
+        COUNT(DISTINCT cf.id) FILTER (
+          WHERE LOWER(TRIM(COALESCE(cf.status, ''))) = 'approved'
         )::int AS approved_racms,
-        COUNT(*) FILTER (
-          WHERE LOWER(TRIM(COALESCE(status, ''))) = 'rejected'
+        COUNT(DISTINCT cf.id) FILTER (
+          WHERE LOWER(TRIM(COALESCE(cf.status, ''))) = 'rejected'
         )::int AS rejected_racms
-      FROM control_forms
-      WHERE 1=1
+      ${CONTROL_FORMS_LIST_FROM}${whereClause}
     `;
-    const params = [];
-
-    if (targetCompanyIdentifier) {
-      query += ' AND company_identifier = $1';
-      params.push(String(targetCompanyIdentifier).trim());
-    }
-
-    const result = await pool.query(query, params);
+    const result = await pool.query(query, queryParams);
     const row = result.rows[0] || {};
 
     return res.status(200).json({
@@ -1814,23 +1911,23 @@ async function downloadDocument(req, res) {
       filePath = decodeURIComponent(filePath);
     } catch (decodeError) {
       // If decoding fails, use the original path
-      console.warn('[Download Endpoint] Failed to decode file path, using original:', decodeError);
+      devLog('[Download Endpoint] Failed to decode file path; using original:', decodeError);
     }
 
     // Download from S3
     const { downloadFileFromS3 } = require('../../utils/s3Upload');
     
-    console.log(`[Download Endpoint] Request received - Path (raw): ${req.query.path}`);
-    console.log(`[Download Endpoint] Request received - Path (decoded): ${filePath}`);
+    devLog('[Download Endpoint] Request received - Path (raw):', req.query.path);
+    devLog('[Download Endpoint] Request received - Path (decoded):', filePath);
     
     try {
-      console.log(`[Download Endpoint] Starting download from S3: ${filePath}`);
+      devLog('[Download Endpoint] Starting download from S3:', filePath);
       const fileBuffer = await downloadFileFromS3(filePath);
       
       // Extract filename from S3 key
       const fileName = path.basename(filePath);
       
-      console.log(`[Download Endpoint] File downloaded successfully, sending to client`);
+      devLog('[Download Endpoint] File downloaded successfully, sending to client');
       
       res.setHeader(
         'Content-Disposition',
@@ -1840,13 +1937,13 @@ async function downloadDocument(req, res) {
       
       res.send(fileBuffer);
     } catch (error) {
-      console.error('[Download Endpoint] Error downloading from S3:', error);
-      console.error('[Download Endpoint] Error message:', error.message);
+      console.error('[Download Endpoint] S3 download failed');
+      devLog('[Download Endpoint] S3 error:', error);
       
       // Return 404 if file not found, otherwise 500
       const statusCode = error.message.includes('not found') || error.message.includes('NoSuchKey') ? 404 : 500;
       
-      console.error(`[Download Endpoint] Returning status ${statusCode} with error: ${error.message}`);
+      devLog(`[Download Endpoint] Returning status ${statusCode}`);
       
       return res.status(statusCode).json({
         success: false,
@@ -1856,7 +1953,8 @@ async function downloadDocument(req, res) {
     }
 
   } catch (error) {
-    console.error('Download error:', error);
+    console.error('Document download request failed');
+    devLog('Download error:', error);
     if (!res.headersSent) {
       res.status(500).json({
         success: false,
@@ -1871,8 +1969,7 @@ async function downloadDocument(req, res) {
 async function getControlFormById(req, res) {
   try {
     const { form_id } = req.params;
-    const loggedInUserEmail = req.user.email_id;
-    const loggedInUserRole = req.user.role;
+    const loggedInUserRole = String(req.user?.role || '').trim().toLowerCase();
     
     // SELECT cf.* returns all RACM columns; unit and approver details are joined for display.
     // Timestamp columns are re-selected with AT TIME ZONE 'UTC' so clients get timestamptz.
@@ -1915,7 +2012,9 @@ async function getControlFormById(req, res) {
             WHEN 'BUSINESS_PROCESS' THEN 2
             WHEN 'UNIT' THEN 3
             ELSE 4
-          END
+          END,
+          aa.created_at DESC,
+          aa.id DESC
         LIMIT 1
       ) approver_map ON TRUE
       LEFT JOIN ifc_users owner
@@ -1932,6 +2031,11 @@ async function getControlFormById(req, res) {
         message: 'RACM not found'
       });
     }
+
+    const accessError = await getRacmAccessError(pool, result.rows[0], req.user);
+    if (accessError) {
+      return res.status(accessError.status).json({ success: false, message: accessError.message });
+    }
     
     const formData = result.rows[0];
     await attachControlFormDocuments(pool, [formData]);
@@ -1939,38 +2043,6 @@ async function getControlFormById(req, res) {
     formData.process_owner_declaration = await getProcessOwnerDeclarationByFormId(pool, form_id);
     if (formData.process_owner_declaration?.no_furthure_submission) {
       formData.deficiency_action_status = false;
-    }
-    
-    // Authorization check: For users with role 'user', verify they are the control_owner
-    // company_co and approver roles can still access (existing behavior)
-    if (loggedInUserRole === 'user') {
-      const processOwnerEmail = (formData.control_owner || '').trim().toLowerCase();
-      const userEmail = loggedInUserEmail.trim().toLowerCase();
-      
-      if (processOwnerEmail !== userEmail) {
-        return res.status(403).json({
-          success: false,
-          message: 'Access denied. You are not authorized to view this form.'
-        });
-      }
-    }
-
-    if (loggedInUserRole === 'approver') {
-      const inactiveMessage = getInactiveRacmApproverAccessError(formData.active);
-      if (inactiveMessage) {
-        return res.status(403).json({
-          success: false,
-          message: inactiveMessage,
-        });
-      }
-    }
-
-    const coordinatorAccessError = await getCoordinatorUnitAccessError(pool, formData, req.user);
-    if (coordinatorAccessError) {
-      return res.status(coordinatorAccessError.status).json({
-        success: false,
-        message: coordinatorAccessError.message,
-      });
     }
     
     const dataForClient =
@@ -4467,6 +4539,14 @@ async function bulkSetDueDate(req, res) {
 
 // Create single RACM
 async function createControlForm(req, res) {
+  if (String(req.user?.role || '').trim().toLowerCase() !== 'company_co') {
+    return res.status(403).json({ success: false, message: 'Access denied. Only company coordinators can create RACMs.' });
+  }
+  const userCompanyIdentifier = String(req.user?.company_identifier || '').trim();
+  if (!userCompanyIdentifier) {
+    return res.status(403).json({ success: false, message: 'Access denied. Company scope is unavailable.' });
+  }
+
   const {
     standard_control_description, sub_process, risk_description,
     whether_fraud_risks_exist, control_objective, ipe_reference,
@@ -4475,7 +4555,7 @@ async function createControlForm(req, res) {
     process_walkthrough, control_relies_on_ipe, audit_evidence_accuracy,
     key_control, application_name, control_performer, control_owner,
     control_type_fo, control_type_ma,
-    company_identifier, business_process, financial_year, unit_id,
+    business_process, financial_year, unit_id,
     sample_size,
   } = req.body;
 
@@ -4525,38 +4605,24 @@ async function createControlForm(req, res) {
   try {
     await client.query('BEGIN');
 
-    // Get user's company_identifier if not provided in request body
-    let userCompanyIdentifier = company_identifier;
-    if (!userCompanyIdentifier) {
-      const userEmail = req.user.email_id;
-      const getUserQuery = 'SELECT company_identifier FROM ifc_users WHERE email_id = $1';
-      const userResult = await client.query(getUserQuery, [userEmail]);
-      
-      if (userResult.rows.length > 0 && userResult.rows[0].company_identifier) {
-        userCompanyIdentifier = userResult.rows[0].company_identifier;
-      }
-    }
+    const unitResult = await client.query(
+      `
+        SELECT unit_id
+        FROM coordinator_unit_assignments
+        WHERE company_identifier = $1
+          AND unit_id = $2
+          AND LOWER(TRIM(coordinator_email_id)) = LOWER(TRIM($3))
+        LIMIT 1
+      `,
+      [userCompanyIdentifier, unitId, req.user.email_id]
+    );
 
-    if (req.user.role === 'company_co') {
-      const unitResult = await client.query(
-        `
-          SELECT unit_id
-          FROM coordinator_unit_assignments
-          WHERE company_identifier = $1
-            AND unit_id = $2
-            AND LOWER(TRIM(coordinator_email_id)) = LOWER(TRIM($3))
-          LIMIT 1
-        `,
-        [userCompanyIdentifier, unitId, req.user.email_id]
-      );
-
-      if (unitResult.rows.length === 0) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid unit selected',
-        });
-      }
+    if (unitResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid unit selected',
+      });
     }
 
     const ownerValidation = await validateRacmUnitUserAssignment(client, {
@@ -4641,7 +4707,7 @@ async function createControlForm(req, res) {
     }
     const sampleSize = builtSample.sampleSize;
     const sampleRequired = builtSample.sampleRequired;
-    console.log('[control_forms POST] control_frequency:', control_frequency, 'normalized:', controlFrequencyValue, 'sample_required result:', sampleRequired);
+    devLog('[control_forms POST] control_frequency:', control_frequency, 'normalized:', controlFrequencyValue, 'sample_required result:', sampleRequired);
 
     let activeTemplateId = null;
     let validatedDynamicValues = {};
@@ -4711,7 +4777,7 @@ async function createControlForm(req, res) {
       shouldActivateOnCreate,
     ]);
 
-    console.log('[control_forms POST] Inserted RACM - sample_required in DB:', result.rows[0]?.sample_required);
+    devLog('[control_forms POST] Inserted RACM - sample_required in DB:', result.rows[0]?.sample_required);
 
     if (activeTemplateId && Object.keys(validatedDynamicValues).length > 0) {
       const saveDynamicResult = await saveDynamicFieldValues(
@@ -5803,11 +5869,11 @@ async function uploadUserDocument(req, res) {
       const fileBuffer = file.buffer;
 
       // Upload file to S3
-      console.log(`Uploading user document to S3: ${fileName}`);
+      devLog('Uploading user document to S3:', fileName);
       const s3Key = await uploadFileToS3(fileBuffer, fileName, userDocumentFolderPath, {
         preserveFileName: true,
       });
-      console.log(`User document uploaded to S3 with key: ${s3Key}`);
+      devLog('User document uploaded to S3 with key:', s3Key);
 
       const insertedDoc = await insertUserDocument(pool, form_id, s3Key, req.user?.email_id || null);
       uploadedDocs.push({
@@ -6176,11 +6242,11 @@ async function uploadSamplingExcel(req, res) {
         const fileBuffer = file.buffer;
 
         // Upload file to S3 first (outside DB transaction to avoid long txn wait/P2028)
-        console.log(`Uploading sampling Excel file to S3: ${fileName}`);
+        devLog('Uploading sampling Excel file to S3:', fileName);
         const s3Key = await uploadFileToS3(fileBuffer, fileName, sampleDocumentFolderPath, {
           preserveFileName: true,
         });
-        console.log(`Sampling Excel file uploaded to S3 with key: ${s3Key}`);
+        devLog('Sampling Excel file uploaded to S3 with key:', s3Key);
         uploadedS3Keys.push(s3Key);
 
         const insertedDoc = await insertSampleDocument(pool, form_id, s3Key, uploaderEmailId);
@@ -6234,7 +6300,6 @@ async function uploadSamplingExcel(req, res) {
 
 
 module.exports = {
-  testRoute,
   getControlNumberPreview,
   getRacmDeleteEnabled,
   getColumnMappingConfig,
@@ -6268,6 +6333,7 @@ module.exports = {
   deleteSampleDocument,
   uploadSamplingExcel,
   verifyAuth,
+  authorizeRacmAccess,
   handleUserDocumentUpload,
   handleSampleDocumentUpload,
   handleDeficiencyResponseUpload,

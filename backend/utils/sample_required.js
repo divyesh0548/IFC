@@ -1,3 +1,5 @@
+const { devLog } = require('./logger');
+
 
 /**
  * Generate weekday dates for the current year up to the supplied as-of date.
@@ -310,7 +312,7 @@ function getSequentialWeekdaySampleDates(endDate, sampleSize, minDate) {
   }
 
   if (selected.length < sampleSize) {
-    console.warn(`[sample_required] Not enough weekdays within 3 years (${selected.length} < ${sampleSize})`);
+    devLog(`[sample_required] Not enough weekdays within 3 years (${selected.length} < ${sampleSize})`);
     return null;
   }
 
@@ -326,14 +328,14 @@ function getSequentialWeekdaySampleDates(endDate, sampleSize, minDate) {
  */
 function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride) {
   if (!controlFrequency || !createdAt) {
-    console.log('[sample_required] Missing controlFrequency or createdAt:', { controlFrequency, createdAt });
+    devLog('[sample_required] Missing controlFrequency or createdAt:', { controlFrequency, createdAt });
     return null;
   }
 
   const frequency = String(controlFrequency).toLowerCase().trim();
   const normalizedFreq = normalizeControlFrequencyValue(controlFrequency);
   const category = resolveControlFrequencyCategory(controlFrequency);
-  console.log('[sample_required] Normalized frequency:', frequency, 'normalized (no &):', normalizedFreq, 'from original:', controlFrequency);
+  devLog('[sample_required] Normalized frequency:', frequency, 'normalized (no &):', normalizedFreq, 'from original:', controlFrequency);
 
   if (!category) {
     return null;
@@ -341,7 +343,7 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
 
   const sampleSize = resolveSampleSize(category, sampleSizeOverride);
   if (sampleSize === null) {
-    console.error('[sample_required] Invalid sample size:', sampleSizeOverride);
+    devLog('[sample_required] Invalid sample size:', sampleSizeOverride);
     return null;
   }
 
@@ -355,11 +357,11 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
 
   // Validate date
   if (isNaN(createdDate.getTime())) {
-    console.error('[sample_required] Invalid created_at date:', createdAt);
+    devLog('[sample_required] Invalid created_at date:', createdAt);
     return null;
   }
 
-  console.log('[sample_required] Processing frequency category:', category.key, 'sampleSize:', sampleSize, 'for date:', createdDate);
+  devLog('[sample_required] Processing frequency category:', category.key, 'sampleSize:', sampleSize, 'for date:', createdDate);
 
   const threeYearsAgo = getThreeYearsAgoDate(createdDate);
 
@@ -374,7 +376,7 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
     }
 
     case 'quarterly': {
-      console.log('[sample_required] Processing quarterly frequency');
+      devLog('[sample_required] Processing quarterly frequency');
       const createdYear = createdDate.getFullYear();
       const createdMonth = createdDate.getMonth();
       const currentQuarter = getQuarterInfo(createdMonth).quarter;
@@ -392,7 +394,7 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
         return a.quarter - b.quarter;
       });
 
-      console.log('[sample_required] Selected completed quarters:', selectedQuarters);
+      devLog('[sample_required] Selected completed quarters:', selectedQuarters);
 
       const intervals = selectedQuarters
         .map(({ year, quarter }) => {
@@ -405,17 +407,17 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
         .map(({ startDate, endDate }) => `${formatDateDDMMYYYY(startDate)} to ${formatDateDDMMYYYY(endDate)}`);
 
       if (intervals.length < sampleSize) {
-        console.warn('[sample_required] Not enough quarterly intervals within 3 years');
+        devLog('[sample_required] Not enough quarterly intervals within 3 years');
         return null;
       }
 
       const result = intervals.join(', ');
-      console.log('[sample_required] Final quarterly result:', result);
+      devLog('[sample_required] Final quarterly result:', result);
       return result;
     }
 
     case 'half_yearly': {
-      console.log('[sample_required] Processing half yearly frequency');
+      devLog('[sample_required] Processing half yearly frequency');
       const createdYear = createdDate.getFullYear();
       const createdMonth = createdDate.getMonth();
       let half = createdMonth <= 5 ? 1 : 2;
@@ -447,17 +449,17 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
         .map(({ startDate, endDate }) => `${formatDateDDMMYYYY(startDate)} to ${formatDateDDMMYYYY(endDate)}`);
 
       if (intervals.length < sampleSize) {
-        console.warn('[sample_required] Not enough half-yearly intervals within 3 years');
+        devLog('[sample_required] Not enough half-yearly intervals within 3 years');
         return null;
       }
 
       const result = intervals.join(', ');
-      console.log('[sample_required] Final half yearly result:', result);
+      devLog('[sample_required] Final half yearly result:', result);
       return result;
     }
 
     case 'monthly': {
-      console.log('[sample_required] Processing monthly frequency');
+      devLog('[sample_required] Processing monthly frequency');
       const createdYear = createdDate.getFullYear();
       const createdMonth = createdDate.getMonth();
       const selectedMonths = [];
@@ -485,17 +487,17 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
         .map(({ startDate, endDate }) => `${formatDateDDMMYYYY(startDate)} to ${formatDateDDMMYYYY(endDate)}`);
 
       if (intervals.length < sampleSize) {
-        console.warn('[sample_required] Not enough monthly intervals within 3 years');
+        devLog('[sample_required] Not enough monthly intervals within 3 years');
         return null;
       }
 
       const result = intervals.join(', ');
-      console.log('[sample_required] Final monthly result:', result);
+      devLog('[sample_required] Final monthly result:', result);
       return result;
     }
 
     case 'weekly': {
-      console.log('[sample_required] Processing weekly frequency');
+      devLog('[sample_required] Processing weekly frequency');
       const endDate = new Date(createdDate);
       endDate.setDate(endDate.getDate() - 1);
       let weekStart = new Date(endDate);
@@ -519,18 +521,18 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
       }
 
       if (selectedWeeks.length < sampleSize) {
-        console.warn('[sample_required] Not enough weekly intervals within 3 years');
+        devLog('[sample_required] Not enough weekly intervals within 3 years');
         return null;
       }
 
       const intervals = selectedWeeks.map((week) => `${formatDateDDMMYYYY(week.start)} to ${formatDateDDMMYYYY(week.end)}`);
       const result = intervals.join(', ');
-      console.log('[sample_required] Final weekly result:', result);
+      devLog('[sample_required] Final weekly result:', result);
       return result;
     }
 
     case 'as_when_needed': {
-      console.log('[sample_required] Processing as & when needed frequency');
+      devLog('[sample_required] Processing as & when needed frequency');
       const endDate = new Date(createdDate);
       endDate.setDate(endDate.getDate() - 1);
 
@@ -540,12 +542,12 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
       }
 
       const result = selectedDates.map((d) => formatDateDDMMYYYY(d)).join(', ');
-      console.log('[sample_required] Final as & when needed result:', result);
+      devLog('[sample_required] Final as & when needed result:', result);
       return result;
     }
 
     case 'daily': {
-      console.log('[sample_required] Processing daily frequency');
+      devLog('[sample_required] Processing daily frequency');
       const endDate = new Date(createdDate);
       endDate.setDate(endDate.getDate() - 1);
 
@@ -555,12 +557,12 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
       }
 
       const result = selectedDates.map((d) => formatDateDDMMYYYY(d)).join(', ');
-      console.log('[sample_required] Final daily result (first 100 chars):', result.substring(0, 100) + '...');
+      devLog('[sample_required] Final daily result (first 100 chars):', result.substring(0, 100) + '...');
       return result;
     }
 
     case 'recurring': {
-      console.log('[sample_required] Processing recurring frequency');
+      devLog('[sample_required] Processing recurring frequency');
       const endDate = new Date(createdDate);
       endDate.setDate(endDate.getDate() - 1);
 
@@ -570,12 +572,12 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
       }
 
       const result = selectedDates.map((d) => formatDateDDMMYYYY(d)).join(', ');
-      console.log('[sample_required] Final recurring result (first 100 chars):', result.substring(0, 100) + '...');
+      devLog('[sample_required] Final recurring result (first 100 chars):', result.substring(0, 100) + '...');
       return result;
     }
 
     case 'fortnightly': {
-      console.log('[sample_required] Processing fortnightly frequency');
+      devLog('[sample_required] Processing fortnightly frequency');
       const endDate = new Date(createdDate.getFullYear(), createdDate.getMonth(), 0);
       let intervalStart = new Date(endDate);
       while (intervalStart.getDay() !== 1) {
@@ -598,13 +600,13 @@ function calculateSampleRequired(controlFrequency, createdAt, sampleSizeOverride
       }
 
       if (selectedIntervals.length < sampleSize) {
-        console.warn('[sample_required] Not enough fortnightly intervals within 3 years');
+        devLog('[sample_required] Not enough fortnightly intervals within 3 years');
         return null;
       }
 
       const intervals = selectedIntervals.map((interval) => `${formatDateDDMMYYYY(interval.start)} to ${formatDateDDMMYYYY(interval.end)}`);
       const result = intervals.join(', ');
-      console.log('[sample_required] Final fortnightly result:', result);
+      devLog('[sample_required] Final fortnightly result:', result);
       return result;
     }
 

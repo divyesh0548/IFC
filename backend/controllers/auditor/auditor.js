@@ -247,7 +247,15 @@ async function getRacmAuditLogs(req, res) {
     const formId = String(req.params.form_id || '').trim();
     const exists = await pool.query('SELECT 1 FROM control_forms WHERE form_id = $1 LIMIT 1', [formId]);
     if (!exists.rowCount) return res.status(404).json({ success: false, message: 'RACM not found' });
-    const logs = await pool.query(`SELECT id, ${timestampUtcSql('timestamp')}, action, user_email_id, form_id, ref_data FROM audit_logs_racm WHERE form_id = $1 ORDER BY timestamp ASC NULLS LAST, id ASC`, [formId]);
+    const logs = await pool.query(
+      `
+        SELECT al.id, ${timestampUtcSql('al.timestamp')}, al.action, al.user_email_id, al.form_id, al.ref_data
+        FROM audit_logs_racm al
+        WHERE al.form_id = $1
+        ORDER BY al.timestamp ASC NULLS LAST, al.id ASC
+      `,
+      [formId]
+    );
     return res.json({ success: true, data: logs.rows });
   } catch (error) {
     console.error('Auditor RACM audit logs error:', error);

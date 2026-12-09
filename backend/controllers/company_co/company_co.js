@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { pool, getDatabaseUnavailableMessage } = require('../../utils/db');
+const { devLog } = require('../../utils/logger');
 const { prisma, withPrismaRetry, isPrismaConnectionError } = require('../../lib/prisma');
 const {
   analyzeKeyManual,
@@ -2554,7 +2555,7 @@ async function getUsers(req, res) {
 
     const usersResult = await pool.query(query, params);
 
-    console.log(
+    devLog(
       `[company-co/users] company=${companyIdentifier} role=${roleParam || 'all'} unit_id=${unitIdRaw || 'all'} q=${qRaw || ''} fetched=${usersResult.rows.length} user(s)`
     );
 
@@ -6154,7 +6155,7 @@ async function checkUser(req, res) {
 
     const existingUser = await pool.query(checkUserQuery, [email, companyIdentifier]);
 
-    console.log(`User check for ${email} in company ${companyIdentifier}: ${existingUser.rows.length > 0 ? 'FOUND' : 'NOT FOUND'}`);
+    devLog(`User check in company ${companyIdentifier}: ${existingUser.rows.length > 0 ? 'FOUND' : 'NOT FOUND'}`);
 
     return res.status(200).json({
       success: true,

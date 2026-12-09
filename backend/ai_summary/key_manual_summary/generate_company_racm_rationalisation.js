@@ -1,3 +1,4 @@
+const { devLog } = require('../../utils/logger');
 const path = require('path');
 const dotenv = require('dotenv');
 
@@ -42,10 +43,10 @@ function toLlMInputRow(row) {
 }
 
 function printSectionDivider(label) {
-  console.log('');
-  console.log('='.repeat(80));
-  console.log(label);
-  console.log('='.repeat(80));
+  devLog('');
+  devLog('='.repeat(80));
+  devLog(label);
+  devLog('='.repeat(80));
 }
 
 async function fetchCompanyControlForms(companyIdentifier) {
@@ -86,7 +87,7 @@ async function main() {
     return;
   }
 
-  console.log(`Fetching RACMs for company_identifier=${companyIdentifier}`);
+  devLog(`Fetching RACMs for company_identifier=${companyIdentifier}`);
 
   const allRows = await fetchCompanyControlForms(companyIdentifier);
   const manualKeyRows = allRows.filter(isManualKeyControl);
@@ -94,12 +95,12 @@ async function main() {
   const filteredRows = manualKeyRows.filter((row) => !isEntityLevelControlsBusinessProcess(row.businessProcess));
 
   if (filteredRows.length === 0) {
-    console.log('No eligible manual + key controls found after excluding Entity Level Controls.');
+    devLog('No eligible manual + key controls found after excluding Entity Level Controls.');
     return;
   }
 
-  console.log(`Found ${filteredRows.length} matching manual + key controls.`);
-  console.log(`Excluded ${excludedEntityLevelCount} Entity Level Controls from AI summary generation.`);
+  devLog(`Found ${filteredRows.length} matching manual + key controls.`);
+  devLog(`Excluded ${excludedEntityLevelCount} Entity Level Controls from AI summary generation.`);
 
   for (const row of filteredRows) {
     const businessProcess = String(row.businessProcess || '').trim() || 'Unspecified Business Process';
@@ -111,7 +112,7 @@ async function main() {
       control: toLlMInputRow(row),
     });
 
-    console.log(JSON.stringify(llmResult, null, 2));
+    devLog(JSON.stringify(llmResult, null, 2));
   }
 }
 

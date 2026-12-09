@@ -1,3 +1,4 @@
+const { devLog } = require('./logger');
 const { pool } = require('./db');
 const { sendEmail } = require('./send_email');
 const { getCoordinatorEmailForUnit } = require('./deficiency_response_notifications');
@@ -184,7 +185,7 @@ async function runPendingChangeRequestCoordinatorEmails({ requestId = null } = {
       );
       if (updated.rows.length > 0) {
         sent += 1;
-        console.log(`[change-request-email] Coordinator notification sent for request ${changeRequest.request_id}.`);
+        devLog(`[change-request-email] Coordinator notification sent for request ${changeRequest.request_id}.`);
       }
     }
 
@@ -288,7 +289,7 @@ async function runPendingChangeRequestReviewEmails({ requestId = null } = {}) {
       );
       if (updated.rows.length > 0) {
         sent += 1;
-        console.log(`[change-request-review-email] Process owner notification sent for request ${changeRequest.request_id}.`);
+        devLog(`[change-request-review-email] Process owner notification sent for request ${changeRequest.request_id}.`);
       }
     }
 

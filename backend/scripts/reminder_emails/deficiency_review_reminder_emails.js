@@ -1,3 +1,4 @@
+const { devLog } = require('../../utils/logger');
 /**
  * Reminder emails for approvers on deficiency responses pending review.
  * Runs every 1 minute.
@@ -188,7 +189,7 @@ async function runDeficiencyReviewReminderEmails() {
       const sent = await sendEmail(to, subject, text, ccEmails.length ? { cc: ccEmails } : undefined);
       if (sent) {
         const updatedAt = await updateDeficiencyReviewReminderDatetime(client, form.form_id);
-        console.log(
+        devLog(
           `[deficiency_review_reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, last deficiency_review_reminder_datetime=${
             formatReminderTimestampForLog(updatedAt) || 'null'
           } (interval=${intervalDays}d)`

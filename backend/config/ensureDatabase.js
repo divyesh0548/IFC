@@ -1,3 +1,4 @@
+const { devLog } = require('../utils/logger');
 /**
  * Ensures the target PostgreSQL database exists (connects to maintenance DB `postgres`).
  * Uses DATABASE_URL when set; otherwise DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME.
@@ -69,7 +70,7 @@ async function ensureDatabaseExists() {
     }
 
     await client.query(`CREATE DATABASE ${quoteIdent(dbName)}`);
-    console.log(`[db-init] Created database ${dbName}`);
+    devLog(`[db-init] Created database ${dbName}`);
   } finally {
     await client.end();
   }

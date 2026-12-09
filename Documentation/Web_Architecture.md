@@ -35,10 +35,9 @@ This flow assumes Express runs as the Compose `backend` service. If Express runs
 ## URL, CORS, and deployment settings
 
 - `VITE_BACKEND_URL` is embedded at frontend build time. Leave it empty for Nginx same-origin proxying. A configured localhost URL is ignored when the app is opened from a non-localhost origin, so an ngrok visitor does not call their own localhost.
-- Express allows localhost origins and origins listed (comma-separated) in backend `VITE_FRONTEND_URL`. CORS is needed for direct cross-origin API calls, not for the Nginx proxy. Same-origin proxying is preferred for cookie authentication.
-- Backend `VITE_FRONTEND_URL` is also used in generated email links; set it to the public frontend origin when needed.
+- Express allows only the exact origin(s) configured in backend `FRONTEND_URL`; there is no automatic localhost or loopback exception. That setting also supplies the frontend base URL used in email links, so keep it set to the canonical public frontend URL. For local Vite development, prefer a `/api` proxy so requests stay same-origin; direct API calls require the exact Vite origin in `FRONTEND_URL`.
 - Vite outputs static files to `frontend/dist`. Nginx serves the SPA fallback for client routes, disables caching for `index.html`, and caches hashed assets as immutable. Missing JS/CSS assets return 404, not HTML.
-- Local Vite development needs either `VITE_BACKEND_URL` set to the backend origin or a `/api` proxy added to `vite.config.js`. Restart Vite or rebuild the image after changing `VITE_BACKEND_URL`.
+- Restart Vite or rebuild the image after changing `VITE_BACKEND_URL`.
 
 ## Backend and data flow
 
