@@ -47,6 +47,9 @@ export const DOCUMENT_UPLOAD_INVALID_TYPE_MESSAGE =
 export const DOCUMENT_UPLOAD_INVALID_SIZE_MESSAGE =
   `Each uploaded document must be ${DOCUMENT_UPLOAD_MAX_FILE_SIZE_MB} MB or smaller`
 
+export const DOCUMENT_UPLOAD_INFO_TEXT =
+  'Allowed: PDF, Excel, Word, PowerPoint, CSV, TXT, and image files. Maximum size: 25 MB per file.'
+
 export function getFileExtension(fileName) {
   const lastDotIndex = String(fileName || '').lastIndexOf('.')
   if (lastDotIndex < 0) return ''

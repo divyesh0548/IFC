@@ -27,6 +27,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import InsertDriveFileRoundedIcon from '@mui/icons-material/InsertDriveFileRounded'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import AddIcon from '@mui/icons-material/Add'
 import EditNoteIcon from '@mui/icons-material/EditNote'
 import { toast } from 'react-hot-toast'
@@ -39,6 +40,7 @@ import {
 } from '../../uiConstants'
 import {
   DOCUMENT_UPLOAD_ACCEPT,
+  DOCUMENT_UPLOAD_INFO_TEXT,
   DOCUMENT_UPLOAD_INVALID_SIZE_MESSAGE,
   DOCUMENT_UPLOAD_INVALID_TYPE_MESSAGE,
   validateDocumentUploadFiles,
@@ -2472,6 +2474,11 @@ function UserFormDetail() {
                           >
                             {uploadingUserDocuments ? 'Uploading...' : 'Upload Documents'}
                           </Button>
+                          <Tooltip title={DOCUMENT_UPLOAD_INFO_TEXT}>
+                            <IconButton size="small" aria-label="Document upload file types and size limit" sx={{ color: 'text.secondary' }}>
+                              <InfoOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
                         </Box>
                       )}
                     </Box>
@@ -3009,6 +3016,11 @@ function UserFormDetail() {
                             Upload Documents
                             <input hidden type="file" multiple accept={DOCUMENT_UPLOAD_ACCEPT} onChange={handleDeficiencyResponseFileSelect} />
                           </Button>
+                          <Tooltip title={DOCUMENT_UPLOAD_INFO_TEXT}>
+                            <IconButton size="small" aria-label="Document upload file types and size limit" sx={{ color: 'text.secondary', alignSelf: 'flex-start' }}>
+                              <InfoOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
                           {deficiencyResponseFiles.map((file, index) => (
                             <Box key={`${file.name}-${file.size}-${file.lastModified}`} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                               <AttachFileIcon fontSize="small" sx={{ color: 'primary.main', flexShrink: 0 }} />
