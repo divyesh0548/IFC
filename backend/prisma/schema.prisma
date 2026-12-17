@@ -104,6 +104,7 @@ model ApproverAssignment {
 model IfcUser {
   id                    Int             @id @default(autoincrement())
   emailId               String          @unique @map("email_id") @db.VarChar(255)
+  authVersion           BigInt          @default(0) @map("auth_version") @ignore
   password              String          @map("password") @db.VarChar(255)
   role                  String          @map("role") @db.VarChar(50)
   createdAt             DateTime?       @default(now()) @map("created_at") @db.Timestamp(6)

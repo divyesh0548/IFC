@@ -1,12 +1,14 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const { pool, isPgConnectionError, queryWithRetry } = require('../utils/db');
+const { pool } = require('../utils/db');
 const { logAuditEvent } = require('../utils/auditLog');
 const { sendEmail } = require('../utils/send_email');
-const { encryptToken, decryptToken, generateTempPassword } = require('../utils/auth_utility');
+const { encryptToken, generateTempPassword } = require('../utils/auth_utility');
 const {
   clearCookiesAndRespondAuthError,
-  getEmailFromAuthCookies,
+  readSessionClaims,
+  verifySession,
+  verifyAuthenticatedUser,
 } = require('../modules/auth/auth.middleware');
 const {
   clearAuthCookies,
@@ -30,15 +32,6 @@ function normalizeEmail(email) {
 const AUTH_SESSION_DURATION_HOURS = getAuthSessionDurationHours();
 const AUTH_SESSION_MAX_AGE_MS = getAuthSessionMaxAgeMs();
 
-function isDatabaseConnectionError(error) {
-  return isPgConnectionError(error);
-}
-
-async function queryUserByEmailForAuth(emailId, columns = 'id, email_id, role, company_identifier, emp_name, temp_login') {
-  const userQuery = `SELECT ${columns} FROM ifc_users WHERE email_id = $1`;
-  return queryWithRetry(userQuery, [emailId]);
-}
-
 async function hasAssignmentForPrivilegedUser(user) {
   const normalizedRole = String(user?.role || '').trim().toLowerCase();
   const companyIdentifier = user?.company_identifier || null;
@@ -56,6 +49,17 @@ async function hasAssignmentForPrivilegedUser(user) {
   const result = await pool.query(assignmentQuery, [companyIdentifier, emailId]);
 
   return result.rows.length > 0;
+}
+
+function setSessionCookie(res, user, version) {
+  const token = jwt.sign(
+    { id: user.id, email_id: user.email_id, role: user.role, auth_version: version },
+    process.env.JWT_SECRET,
+    { expiresIn: `${AUTH_SESSION_DURATION_HOURS}h` }
+  );
+  const encrypted = encryptToken(token);
+  clearAuthCookies(res);
+  res.cookie('authToken', encrypted, { ...getAuthCookieOptions(), maxAge: AUTH_SESSION_MAX_AGE_MS });
 }
 
 // ==================== UNIFIED LOGIN ENDPOINT ====================
@@ -96,15 +100,6 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    if (!isPasswordHash(user.password)) {
-      const upgradedPasswordHash = await hashPassword(password);
-      await pool.query(
-        'UPDATE ifc_users SET password = $1 WHERE id = $2',
-        [upgradedPasswordHash, user.id]
-      );
-      user.password = upgradedPasswordHash;
-    }
-
     const jwtSecret = process.env.JWT_SECRET;
     
     if (!jwtSecret) {
@@ -131,29 +126,16 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    // Generate JWT token with email_id, id, and role
-    const tokenPayload = {
-      email_id: user.email_id,
-      id: user.id,
-      role: user.role,
-      iat: Math.floor(Date.now() / 1000)
-    };
-
-    const jwtToken = jwt.sign(tokenPayload, jwtSecret, {
-      expiresIn: `${AUTH_SESSION_DURATION_HOURS}h`
-    });
-
-    // Add extra encryption layer to JWT token
-    const encryptedToken = encryptToken(jwtToken);
-
-    clearAuthCookies(res);
-
-    // Set httpOnly cookie with the encrypted token (unified cookie name)
-    res.cookie('authToken', encryptedToken, {
-      ...getAuthCookieOptions(),
-      maxAge: AUTH_SESSION_MAX_AGE_MS,
-      expires: new Date(Date.now() + AUTH_SESSION_MAX_AGE_MS),
-    });
+    const passwordHash = isPasswordHash(user.password) ? user.password : await hashPassword(password);
+    const issued = await pool.query(
+      `UPDATE ifc_users SET auth_version = auth_version + 1, password = $2
+       WHERE id = $1 AND password = $3 RETURNING auth_version::text`,
+      [user.id, passwordHash, user.password]
+    );
+    if (!issued.rowCount) {
+      return res.status(401).json({ success: false, message: 'Credentials changed. Please sign in again.' });
+    }
+    setSessionCookie(res, user, issued.rows[0].auth_version);
 
     await logAuditEvent('Logged In', user.email_id);
 
@@ -180,73 +162,13 @@ router.post('/login', async (req, res) => {
 });
 
 // Unified Verify token endpoint
-router.get('/verify', async (req, res) => {
-  try {
-    const token = req.cookies.authToken;
-    
-    if (!token) {
-      return clearCookiesAndRespondAuthError(res, 401, 'No token provided');
-    }
-
-    // Decrypt the token
-    const decryptedToken = decryptToken(token);
-    
-    // Verify JWT token
-    const jwtSecret = process.env.JWT_SECRET;
-    if (!jwtSecret) {
-      return res.status(500).json({
-        success: false,
-        message: 'Server configuration error'
-      });
-    }
-
-    const decoded = jwt.verify(decryptedToken, jwtSecret);
-    
-    // Get user details from database to include role and company_identifier
-    const userResult = await queryUserByEmailForAuth(decoded.email_id);
-    
-    if (userResult.rows.length === 0) {
-      return clearCookiesAndRespondAuthError(res, 401, 'User not found');
-    }
-    
-    const user = userResult.rows[0];
-
-    if (!(await hasAssignmentForPrivilegedUser(user))) {
-      return res.status(403).json({
-        success: false,
-        message: 'Your account is not yet assigned'
-      });
-    }
-    
-    // Token is valid - return user info including role and company_identifier
-    res.status(200).json({
-      success: true,
-      user: {
-        id: user.id,
-        email_id: user.email_id,
-        role: user.role,
-        company_identifier: user.company_identifier,
-        emp_name: user.emp_name
-      },
-      requiresPasswordUpdate: user.role !== 'siteadmin' && Boolean(user.temp_login)
-    });
-
-  } catch (error) {
-    if (isDatabaseConnectionError(error)) {
-      console.error('Auth verification database error:', error.message);
-      return res.status(503).json({
-        success: false,
-        message: 'Authentication service temporarily unavailable'
-      });
-    }
-
-    if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
-      return clearCookiesAndRespondAuthError(res, 401, 'Invalid or expired token');
-    }
-    
-    console.error('Token verification error:', error);
-    return clearCookiesAndRespondAuthError(res, 401, 'Token verification failed');
-  }
+router.get('/verify', verifyAuthenticatedUser, (req, res) => {
+  const { id, email_id, role, company_identifier, emp_name, temp_login } = req.user;
+  res.json({
+    success: true,
+    user: { id, email_id, role, company_identifier, emp_name },
+    requiresPasswordUpdate: role !== 'siteadmin' && Boolean(temp_login),
+  });
 });
 
 async function lookupCompanyNameByIdentifier(companyIdentifier) {
@@ -289,7 +211,7 @@ function buildProfilePayload(row, companyNameFallback) {
 }
 
 // Current user profile (ifc_users + company name)
-router.get('/profile', async (req, res) => {
+router.get('/profile', verifySession, async (req, res) => {
   try {
     const jwtSecret = process.env.JWT_SECRET;
     if (!jwtSecret) {
@@ -299,10 +221,7 @@ router.get('/profile', async (req, res) => {
       });
     }
 
-    const emailId = getEmailFromAuthCookies(req);
-    if (!emailId) {
-      return clearCookiesAndRespondAuthError(res, 401, 'No token provided');
-    }
+    const emailId = req.user.email_id;
 
     const profileQuery = `
       SELECT
@@ -378,12 +297,9 @@ router.get('/profile', async (req, res) => {
   }
 });
 
-router.get('/company-details', async (req, res) => {
+router.get('/company-details', verifySession, async (req, res) => {
   try {
-    const emailId = getEmailFromAuthCookies(req);
-    if (!emailId) {
-      return clearCookiesAndRespondAuthError(res, 401, 'No token provided');
-    }
+    const emailId = req.user.email_id;
 
     const normalizedEmail = normalizeEmail(emailId);
     const userResult = await pool.query(
@@ -516,7 +432,7 @@ router.get('/company-details', async (req, res) => {
 });
 
 // Update current user profile fields (ifc_users only)
-router.put('/profile', async (req, res) => {
+router.put('/profile', verifySession, async (req, res) => {
   try {
     const jwtSecret = process.env.JWT_SECRET;
     if (!jwtSecret) {
@@ -526,10 +442,7 @@ router.put('/profile', async (req, res) => {
       });
     }
 
-    const emailId = getEmailFromAuthCookies(req);
-    if (!emailId) {
-      return clearCookiesAndRespondAuthError(res, 401, 'No token provided');
-    }
+    const emailId = req.user.email_id;
 
     const empNameRaw = req.body?.emp_name;
     const designationRaw = req.body?.designation;
@@ -604,27 +517,14 @@ router.put('/profile', async (req, res) => {
 // Unified Logout endpoint
 router.post('/logout', async (req, res) => {
   try {
-    // Get user email from token before clearing cookie
-    const token = req.cookies.authToken;
-    let userEmail = null;
-    
-    if (token) {
-      try {
-        const decryptedToken = decryptToken(token);
-        const jwtSecret = process.env.JWT_SECRET;
-        if (jwtSecret) {
-          const decoded = jwt.verify(decryptedToken, jwtSecret);
-          userEmail = decoded.email_id;
-        }
-      } catch (error) {
-        // Token might be invalid/expired, but we still want to log logout attempt
-        console.warn('Could not decode token during logout:', error.message);
-      }
-    }
-
-    // Ensure logout audit is persisted (Prisma -> DB fallback -> file fallback).
-    if (userEmail) {
-      await logAuditEvent('Logged Out', userEmail);
+    const claims = readSessionClaims(req);
+    if (claims) {
+      const revoked = await pool.query(
+        `UPDATE ifc_users SET auth_version = auth_version + 1
+         WHERE id = $1 AND email_id = $2 AND auth_version = $3::bigint`,
+        [claims.id, claims.email_id, claims.auth_version]
+      );
+      if (revoked.rowCount) await logAuditEvent('Logged Out', claims.email_id);
     }
 
     clearAuthCookies(res);
@@ -635,12 +535,7 @@ router.post('/logout', async (req, res) => {
     });
   } catch (error) {
     console.error('Logout error:', error);
-    // Still clear cookies and return success even if logging fails
-    clearAuthCookies(res);
-    res.status(200).json({
-      success: true,
-      message: 'Logged out successfully'
-    });
+    res.status(503).json({ success: false, message: 'Could not complete logout. Please retry.' });
   }
 });
 
@@ -677,7 +572,7 @@ router.post('/forgot-password', async (req, res) => {
     // Update user with temporary password and set temp_login true (must change password)
     const updateQuery = `
       UPDATE ifc_users 
-      SET password = $1, temp_login = TRUE 
+      SET password = $1, auth_version = auth_version + 1, temp_login = TRUE
       WHERE email_id = $2
     `;
     await pool.query(updateQuery, [tempPasswordHash, email_id]);
@@ -710,7 +605,7 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // Update Password endpoint
-router.post('/update-password', async (req, res) => {
+router.post('/update-password', verifySession, async (req, res) => {
   const { email_id, currentPassword, newPassword } = req.body;
 
   if (!email_id || !currentPassword || !newPassword) {
@@ -723,10 +618,7 @@ router.post('/update-password', async (req, res) => {
   try {
     getPasswordPepper();
 
-    const sessionEmail = getEmailFromAuthCookies(req);
-    if (!sessionEmail) {
-      return clearCookiesAndRespondAuthError(res, 401, 'Authentication required');
-    }
+    const sessionEmail = req.user.email_id;
 
     if (normalizeEmail(sessionEmail) !== normalizeEmail(email_id)) {
       return clearCookiesAndRespondAuthError(res, 401, 'Authentication session does not match this user');
@@ -765,12 +657,14 @@ router.post('/update-password', async (req, res) => {
     // Update password and clear temp_login
     const updateQuery = `
       UPDATE ifc_users 
-      SET password = $1, temp_login = FALSE 
-      WHERE LOWER(TRIM(email_id)) = $2
-      RETURNING id, email_id, role, company_identifier, emp_name, temp_login
+      SET password = $1, auth_version = auth_version + 1, temp_login = FALSE
+      WHERE id = $2 AND auth_version = $3::bigint AND password = $4
+      RETURNING id, email_id, role, company_identifier, emp_name, temp_login, auth_version::text
     `;
-    const updateResult = await pool.query(updateQuery, [newPasswordHash, normalizeEmail(sessionEmail)]);
+    const updateResult = await pool.query(updateQuery, [newPasswordHash, req.user.id, req.authVersion, user.password]);
     const updatedUser = updateResult.rows[0];
+    if (!updatedUser) return clearCookiesAndRespondAuthError(res, 401, 'Session changed. Please sign in again.');
+    setSessionCookie(res, updatedUser, updatedUser.auth_version);
 
     res.status(200).json({
       success: true,

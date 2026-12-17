@@ -1,6 +1,5 @@
 const { enqueueRiskAnalysis } = require('../../utils/risk_analysis_jobs');
 const multer = require('multer');
-const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const path = require('path');
 const { prisma } = require('../../lib/prisma');
@@ -15,9 +14,7 @@ const { runExclusiveEmailJob } = require('../../utils/email_job_runner');
 const { getCcEmailsForRacm } = require('../../utils/racm_cc_recipients');
 const { buildApproverFormDetailUrl } = require('../../utils/racm_status_user_email');
 const { validateRejectedRacmResubmit } = require('../../utils/racm_rejected_resubmit');
-const { decryptToken } = require('../../utils/auth_utility');
-const { verifyUserAuth } = require('../../modules/auth/auth.middleware');
-const { clearAuthCookies } = require('../../modules/auth/auth.cookies');
+const { verifyUserAuth, verifySession: verifyAuth } = require('../../modules/auth/auth.middleware');
 const { logAuditEvent, EXCEL_BULK_RACM_UPLOAD_ACTION } = require('../../utils/auditLog');
 const {
   createOrResubmitDeficiencyResponse,
@@ -762,7 +759,7 @@ async function getControlNumberPreview(req, res) {
 }
 
 
-const { pool, connectPgClient, releasePgClient, isPgConnectionError, getDatabaseUnavailableMessage, queryWithRetry } = require('../../utils/db');
+const { pool, connectPgClient, releasePgClient, isPgConnectionError, getDatabaseUnavailableMessage } = require('../../utils/db');
 const { getColumnMappingConfig: loadColumnMappingConfig } = require('../../utils/column_mapping');
 const {
   applyControlFrequencyValueMapping,
@@ -1254,10 +1251,6 @@ function shapeControlFormJsonForProcessOwner(row) {
   return copy;
 }
 
-function isDatabaseConnectionError(error) {
-  return isPgConnectionError(error);
-}
-
 const MISSING_UNIT_APPROVER_MESSAGE = 'Approver do not exists, Contact Coordinator';
 
 async function getControlFormApproverDetails(clientOrPool, formId) {
@@ -1395,88 +1388,6 @@ async function getAuthorizedControlFormForNoFurtherSubmission(clientOrPool, form
   }
 
   return { error: { status: 403, message: 'Only the process owner can declare no further submission for this RACM.' } };
-}
-
-async function queryAuthenticatedUser(emailId) {
-  const userQuery = 'SELECT id, email_id, role, company_identifier FROM ifc_users WHERE email_id = $1';
-  return queryWithRetry(userQuery, [emailId]);
-}
-
-// Middleware to verify authentication (unified authentication system)
-async function verifyAuth(req, res, next) {
-  try {
-    // Use unified authToken (prioritize it, but fallback to old tokens for backward compatibility)
-    const token = req.cookies.authToken
-      || req.cookies.userAuthToken
-      || req.cookies.approverAuthToken
-      || req.cookies.auditorAuthToken
-      || req.cookies.siteadminAuthToken;
-    
-    if (!token) {
-      console.error('❌ No token found in cookies');
-      clearAuthCookies(res);
-      return res.status(401).json({
-        success: false,
-        message: 'Authentication required'
-      });
-    }
-
-    const jwtSecret = process.env.JWT_SECRET;
-    let decoded;
-
-    try {
-      decoded = jwt.verify(decryptToken(token), jwtSecret);
-    } catch (error) {
-      console.error('❌ Invalid or expired token:', error.message);
-      clearAuthCookies(res);
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid or expired token'
-      });
-    }
-    
-    // Get user details from database to include role and company_identifier
-    const userResult = await queryAuthenticatedUser(decoded.email_id);
-    
-    if (userResult.rows.length === 0) {
-      clearAuthCookies(res);
-      return res.status(401).json({
-        success: false,
-        message: 'User not found'
-      });
-    }
-    
-    const user = userResult.rows[0];
-    
-    // Attach user info to request object
-    req.user = {
-      id: user.id,
-      email_id: user.email_id,
-      role: user.role,
-      company_identifier: user.company_identifier
-    };
-    
-    devLog('Token verified successfully for role:', user.role);
-    next();
-  } catch (error) {
-    if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
-      console.error('❌ Invalid or expired token:', error.message);
-      clearAuthCookies(res);
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid or expired token'
-      });
-    }
-    
-    console.error('❌ Authentication user lookup failed:', error.message);
-    clearAuthCookies(res);
-    return res.status(isDatabaseConnectionError(error) ? 503 : 500).json({
-      success: false,
-      message: isDatabaseConnectionError(error)
-        ? 'Authentication service temporarily unavailable'
-        : 'Authentication lookup failed'
-    });
-  }
 }
 
 // Client-parsed Excel rows → immediate RACM insert (no S3 / excel_files queue)
@@ -2302,8 +2213,8 @@ async function updateControlForm(req, res) {
     : (doc_uploaded_by_user !== undefined && doc_uploaded_by_user !== null ? [normalizeUserDocumentUrl(doc_uploaded_by_user)].filter(Boolean) : []);
   const hasUserDocumentUpload = uploadedUserDocumentUrls.length > 0;
 
-  const isApprover = !!req.cookies.approverAuthToken;
-  if (isApprover || req.user?.role === 'approver') {
+  const isApprover = req.user?.role === 'approver';
+  if (isApprover) {
     const inactiveMessage = getInactiveRacmApproverAccessError(currentForm.active);
     if (inactiveMessage) {
       return res.status(403).json({ success: false, message: inactiveMessage });

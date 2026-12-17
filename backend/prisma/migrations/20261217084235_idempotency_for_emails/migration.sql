@@ -14,4 +14,4 @@ CREATE TABLE "email_send_idempotency" (
 );
 
 -- CreateIndex
-CREATE INDEX "email_send_idempotency_updated_at_idx" ON "email_send_idempotency"("updated_at");
+CREATE INDEX "email_send_idempotency_status_updated_at_idx" ON "email_send_idempotency"("status", "updated_at");
