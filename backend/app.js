@@ -78,6 +78,7 @@ app.use(cors({
 }));
 
 // Middleware (large limit for client-parsed Excel row payloads)
+app.use('/api/control-forms/bulk-import-rows', express.json({ limit: '500mb' }));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());

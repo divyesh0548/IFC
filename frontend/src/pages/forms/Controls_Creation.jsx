@@ -42,7 +42,7 @@ import {
   findDetectedControlFrequencyHeader,
   getControlFrequencyValidationDetails,
 } from '../../utils/controlFrequencyValidation'
-import { RACM_BULK_IMPORT_SESSION_KEY } from '../../racmFormDetailFields'
+import { saveRacmBulkImportDraft } from '../../utils/racmBulkImportDraft'
 import { useUnsavedChangesWarning } from '../../utils/useUnsavedChangesWarning'
 import { apiUrl } from '../../config/api'
 import { useBusinessProcesses } from '../../hooks/useBusinessProcesses'
@@ -270,9 +270,9 @@ function Controls_Creation() {
       return false
     }
 
-    // Validate file size (20MB limit)
-    if (selectedFile.size > 20 * 1024 * 1024) {
-      toast.error('File size exceeds 20MB limit.')
+    // Validate file size (100 MB limit)
+    if (selectedFile.size > 100 * 1024 * 1024) {
+      toast.error('File size exceeds 100 MB limit.')
       setFile(null)
       setPreview(null)
       clearSheetSelection()
@@ -735,7 +735,7 @@ function Controls_Creation() {
     )
   }
 
-  const handleCustomColumnMapping = () => {
+  const handleCustomColumnMapping = async () => {
     if (!pendingImport) {
       handleMappingDialogCancel()
       return
@@ -756,7 +756,7 @@ function Controls_Creation() {
         sessionPayload.due_date = p.dueDateValue
         sessionPayload.reminder_frequency = p.reminderFrequencyValue
       }
-      sessionStorage.setItem(RACM_BULK_IMPORT_SESSION_KEY, JSON.stringify(sessionPayload))
+      await saveRacmBulkImportDraft(sessionPayload)
     } catch (err) {
       console.error(err)
       toast.error(
@@ -1084,7 +1084,7 @@ function Controls_Creation() {
               Upload checklist
             </Typography>
             {[
-              'Use a .xlsx or .xlsb file, up to 20 MB.',
+              'Use a .xlsx or .xlsb file, up to 100 MB.',
               `Bussiness Process in excel will be ignored and will be set to the selected business process.`,
               'Due date and reminder frequency are optional and can be configured later',
             ].map((item) => (
@@ -1207,7 +1207,7 @@ function Controls_Creation() {
                     Drop your Excel file here
                   </Typography>
                   <Typography sx={{ mt: 0.8, fontSize: '0.94rem', color: theme.palette.text.secondary }}>
-                    Click to browse or drag and drop a `.xlsx` or `.xlsb` file up to 20 MB.
+                    Click to browse or drag and drop a `.xlsx` or `.xlsb` file up to 100 MB.
                   </Typography>
                 </Paper>
               ) : (

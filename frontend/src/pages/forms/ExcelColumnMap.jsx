@@ -22,8 +22,8 @@ import SaveColumnMappingDialog from '../../components/racm/SaveColumnMappingDial
 import {
   RACM_BULK_IMPORT_MAPPABLE_FIELDS,
   RACM_FIELD_LABELS,
-  RACM_BULK_IMPORT_SESSION_KEY,
 } from '../../racmFormDetailFields'
+import { clearRacmBulkImportDraft, loadRacmBulkImportDraft } from '../../utils/racmBulkImportDraft'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { PAGE_SUBHEADER_TEXT_SX } from '../../uiConstants'
 import { useUnsavedChangesWarning } from '../../utils/useUnsavedChangesWarning'
@@ -207,27 +207,32 @@ function ExcelColumnMap() {
   }, [navigate])
 
   useEffect(() => {
-    try {
-      if (!mappingConfig) return
-      const raw = sessionStorage.getItem(RACM_BULK_IMPORT_SESSION_KEY)
-      if (!raw) {
-        toast.error('No import data found. Start again from the upload page.')
+    if (!mappingConfig) return undefined
+    let cancelled = false
+    ;(async () => {
+      try {
+        const data = await loadRacmBulkImportDraft()
+        if (cancelled) return
+        if (!data) {
+          toast.error('No import data found. Start again from the upload page.')
+          navigate('/company-co/control-creation', { replace: true })
+          return
+        }
+        if (!data.rows?.length || !data.businessProcess || !data.financialYear || !data.unitId) {
+          toast.error('Invalid import session.')
+          await clearRacmBulkImportDraft()
+          navigate('/company-co/control-creation', { replace: true })
+          return
+        }
+        setPayload(data)
+      } catch (e) {
+        if (cancelled) return
+        console.error(e)
+        toast.error('Could not load import session.')
         navigate('/company-co/control-creation', { replace: true })
-        return
       }
-      const data = JSON.parse(raw)
-      if (!data?.rows?.length || !data.businessProcess || !data.financialYear || !data.unitId) {
-        toast.error('Invalid import session.')
-        sessionStorage.removeItem(RACM_BULK_IMPORT_SESSION_KEY)
-        navigate('/company-co/control-creation', { replace: true })
-        return
-      }
-      setPayload(data)
-    } catch (e) {
-      console.error(e)
-      toast.error('Could not load import session.')
-      navigate('/company-co/control-creation', { replace: true })
-    }
+    })()
+    return () => { cancelled = true }
   }, [navigate, mappingConfig])
 
   useEffect(() => {
@@ -397,8 +402,8 @@ function ExcelColumnMap() {
   const isFieldUsedByAnotherHeader = (field, currentHeader) =>
     headers.some((header) => header !== currentHeader && mappedFieldByHeader[header] === field)
 
-  const handleBack = () => {
-    sessionStorage.removeItem(RACM_BULK_IMPORT_SESSION_KEY)
+  const handleBack = async () => {
+    await clearRacmBulkImportDraft()
     navigate('/company-co/control-creation')
   }
 
@@ -543,7 +548,7 @@ function ExcelColumnMap() {
     })
   }
 
-  const closeSaveMappingDialog = ({ navigateAway = false } = {}) => {
+  const closeSaveMappingDialog = async ({ navigateAway = false } = {}) => {
     const shouldNavigate = navigateAway || saveMappingDialog.pendingNavigate
     setSaveMappingDialog({
       open: false,
@@ -554,7 +559,7 @@ function ExcelColumnMap() {
       pendingNavigate: false,
     })
     if (shouldNavigate) {
-      sessionStorage.removeItem(RACM_BULK_IMPORT_SESSION_KEY)
+      await clearRacmBulkImportDraft()
       navigate('/company-co/control-creation', { replace: true })
     }
   }
