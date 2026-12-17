@@ -77,6 +77,7 @@ test('SMTP delivery retries three times and applies the five-second cooldown', a
     if (attempts < 4) {
       const error = new Error('temporary SMTP failure');
       error.code = 'ECONNRESET';
+      error.command = 'CONN';
       throw error;
     }
   });

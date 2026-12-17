@@ -781,3 +781,19 @@ model UserManualVideo {
 
   @@map("user_manual_videos")
 }
+
+/// Durable idempotency state for SMTP sends initiated by the application.
+model EmailSendIdempotency {
+  idempotencyKey String    @id @map("idempotency_key") @db.VarChar(64)
+  payloadHash    String    @map("payload_hash") @db.VarChar(64)
+  status         String    @db.VarChar(20)
+  messageId      String    @map("message_id") @db.VarChar(255)
+  attemptCount   Int       @default(0) @map("attempt_count")
+  lastError      String?   @map("last_error")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  sentAt         DateTime? @map("sent_at") @db.Timestamptz(6)
+
+  @@index([updatedAt])
+  @@map("email_send_idempotency")
+}

@@ -179,7 +179,15 @@ async function runApproverReminderEmails() {
         excludeEmail: to,
       });
 
-      const sent = await sendEmail(to, subject, text, ccEmails.length ? { cc: ccEmails } : undefined);
+      const sent = await sendEmail(to, subject, text, {
+        ...(ccEmails.length ? { cc: ccEmails } : {}),
+        idempotencyKey: [
+          'approver-reminder',
+          form.form_id,
+          form.approver_due_date || '',
+          form.reminder_to_approver_datetime || 'initial',
+        ].join(':'),
+      });
       if (sent) {
         const updatedAt = await updateReminderToApproverDatetime(client, form.form_id);
         devLog(

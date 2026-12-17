@@ -232,7 +232,16 @@ async function runReminderEmails() {
         excludeEmail: to,
       });
 
-      const sent = await sendEmail(to, subject, text, ccEmails.length ? { cc: ccEmails } : undefined);
+      const sent = await sendEmail(to, subject, text, {
+        ...(ccEmails.length ? { cc: ccEmails } : {}),
+        idempotencyKey: [
+          'owner-reminder',
+          form.form_id,
+          form.due_date || '',
+          sentCount,
+          form.reminder_datetime || 'initial',
+        ].join(':'),
+      });
       if (!sent) continue;
 
       if (isFinalReminder) {

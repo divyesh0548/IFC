@@ -53,6 +53,7 @@ async function fetchFormsDueForDeficiencyReviewReminder(client) {
       cf.due_date,
       cf.deficiency_review_due_date,
       ${utcTs('cr.deficiency_review_reminder_datetime')},
+      drs.id AS deficiency_submission_id,
       approver_map.approver_email_id AS approver_email_id,
       NULLIF(TRIM(approver.emp_name), '') AS approver_name,
       dr.submitted_by_email,
@@ -186,7 +187,16 @@ async function runDeficiencyReviewReminderEmails() {
         excludeEmail: to,
       });
 
-      const sent = await sendEmail(to, subject, text, ccEmails.length ? { cc: ccEmails } : undefined);
+      const sent = await sendEmail(to, subject, text, {
+        ...(ccEmails.length ? { cc: ccEmails } : {}),
+        idempotencyKey: [
+          'deficiency-review-reminder',
+          form.form_id,
+          form.deficiency_submission_id || '',
+          form.deficiency_review_due_date || '',
+          form.deficiency_review_reminder_datetime || 'initial',
+        ].join(':'),
+      });
       if (sent) {
         const updatedAt = await updateDeficiencyReviewReminderDatetime(client, form.form_id);
         devLog(

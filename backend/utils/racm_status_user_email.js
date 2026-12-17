@@ -214,6 +214,7 @@ const RACM_STATUS_EMAIL_SELECT = `
     cf.company_identifier,
     cf.unit_id,
     cf.active,
+    cf.updated_at AS control_updated_at,
     cf.assigned_to_coordinator,
     LOWER(TRIM(cf.control_owner)) AS control_owner_email,
     NULLIF(TRIM(owner.emp_name), '') AS control_owner_name,
@@ -285,7 +286,10 @@ async function sendInactiveRacmUserEmailForFormId(formId) {
     excludeEmail: processOwnerEmail,
   });
 
-  const emailSent = await sendEmail(processOwnerEmail, payload.subject, payload.text, { cc: ccEmails });
+  const emailSent = await sendEmail(processOwnerEmail, payload.subject, payload.text, {
+    cc: ccEmails,
+    idempotencyKey: `racm-inactive:${row.form_id}:${processOwnerEmail}:${row.control_updated_at || ''}`,
+  });
   if (!emailSent) {
     console.warn(`[racm-inactive-user-email] Failed email for form ${normalizedFormId}`);
     return false;

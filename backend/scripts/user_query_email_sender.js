@@ -38,7 +38,9 @@ async function runPendingUserQueryEmails() {
     try {
       let allSent = true;
       for (const adminEmail of siteadminEmails) {
-        const emailSent = await sendEmail(adminEmail, payload.subject, payload.text);
+        const emailSent = await sendEmail(adminEmail, payload.subject, payload.text, {
+          idempotencyKey: `user-query:${row.id}:siteadmin:${adminEmail.toLowerCase()}`,
+        });
         if (!emailSent) {
           allSent = false;
           console.warn(`[user-query-email] Failed email for query ${row.id} to ${adminEmail}`);

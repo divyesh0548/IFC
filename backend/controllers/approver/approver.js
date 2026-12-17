@@ -249,7 +249,15 @@ async function notifyProcessOwnerRacmDecision(processOwnerEmail, form_id, status
         coordinatorEmail,
       ].map((email) => String(email || '').trim().toLowerCase()).filter((email) => email && email !== ownerTrim.toLowerCase()))
     );
-    const emailSent = await sendEmail(ownerTrim, emailSubject, emailBody, { cc: mergedCcEmails });
+    const emailSent = await sendEmail(ownerTrim, emailSubject, emailBody, {
+      cc: mergedCcEmails,
+      idempotencyKey: [
+        'racm-decision',
+        form_id,
+        status,
+        updatedForm?.approval_status_change_timestamp || '',
+      ].join(':'),
+    });
     if (emailSent) {
       devLog(`Email sent successfully to ${ownerTrim} for form ${form_id}`);
     } else {

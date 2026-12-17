@@ -165,7 +165,9 @@ async function runPendingChangeRequestCoordinatorEmails({ requestId = null } = {
       }
 
       const payload = buildChangeRequestCoordinatorEmail(changeRequest);
-      const emailSent = await sendEmail(coordinatorEmail, payload.subject, payload.text);
+      const emailSent = await sendEmail(coordinatorEmail, payload.subject, payload.text, {
+        idempotencyKey: `change-request:${changeRequest.request_id}:coordinator:${coordinatorEmail.toLowerCase()}`,
+      });
       if (!emailSent) {
         console.warn(`[change-request-email] Failed notification for request ${changeRequest.request_id}; it will retry.`);
         continue;
@@ -269,7 +271,9 @@ async function runPendingChangeRequestReviewEmails({ requestId = null } = {}) {
       }
 
       const payload = buildChangeRequestReviewEmail(changeRequest);
-      const emailSent = await sendEmail(requesterEmail, payload.subject, payload.text);
+      const emailSent = await sendEmail(requesterEmail, payload.subject, payload.text, {
+        idempotencyKey: `change-request:${changeRequest.request_id}:requester-review`,
+      });
       if (!emailSent) {
         console.warn(`[change-request-review-email] Failed notification for request ${changeRequest.request_id}; it will retry.`);
         continue;

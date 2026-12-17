@@ -24,6 +24,7 @@ const { runPendingRacmActiveUserEmails } = require('./scripts/racm_active_user_e
 const { runPendingRacmInactiveUserEmails } = require('./scripts/racm_inactive_user_email_sender');
 const { runPendingUserQueryEmails } = require('./scripts/user_query_email_sender');
 const { runExclusiveEmailJob } = require('./utils/email_job_runner');
+const { runEmailIdempotencyCleanup } = require('./utils/send_email');
 const {
   runPendingChangeRequestCoordinatorEmails,
   runPendingChangeRequestReviewEmails,
@@ -128,6 +129,14 @@ app.get('/health', (req, res) => {
 
 
 function startScheduledJobs() {
+  const cleanupEmailIdempotency = () => {
+    void runEmailIdempotencyCleanup().catch((error) => {
+      logScheduledJobError('email idempotency cleanup', error);
+    });
+  };
+  cleanupEmailIdempotency();
+  setInterval(cleanupEmailIdempotency, 5 * 60 * 1000).unref();
+
   const { runAutomaticRacmFailure } = require('./utils/racm_failure');
   setInterval(() => { runAutomaticRacmFailure().catch((error) => logScheduledJobError('automatic RACM failure', error)); }, 60 * 1000);
 

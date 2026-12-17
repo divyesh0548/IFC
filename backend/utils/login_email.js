@@ -222,7 +222,9 @@ async function deliverLoginEmail(client, userId, emailId, emailPayload) {
     const emailText = signatureIndex >= 0
       ? `${emailPayload.text.slice(0, signatureIndex)}\n\n${welcomeEmailFooter}${emailPayload.text.slice(signatureIndex)}`
       : `${emailPayload.text}\n\n${welcomeEmailFooter}`;
-    const sent = await sendEmail(emailId, emailPayload.subject, emailText);
+    const sent = await sendEmail(emailId, emailPayload.subject, emailText, {
+      idempotencyKey: `login-email:${userId}:${emailText}`,
+    });
     if (!sent) {
       await releaseLoginEmailSend(client, userId);
       return 'failed';

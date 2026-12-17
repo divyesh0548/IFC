@@ -1,0 +1,27 @@
+## Duplicate-email risks
+
+1. SMTP retries can resend an email the server already accepted. The shared helper retries the same message up to three times on any SMTP error. If the server accepts the message and the connection drops before Nodemailer receives confirmation, the retry can deliver a duplicate. The helper has no idempotency key or delivery reconciliation. send_email.js (backend/utils/send_email.js:56)
+2. Scheduled senders mark delivery after SMTP succeeds. Reminder, RACM status, user query, and change request senders generally send first and update the database afterward. A process crash or database error in between leaves the item pending, so a later run may send it again. The coordinator change-request sender illustrates this sequence. change_request_coordinator_email.js (backend/utils/change_request_coordinator_email.js:168)
+3. User-query delivery tracks all siteadmins with one flag. If some admins receive the message and one send fails, mailSentToAdmin stays false. The next run resends to every admin, including those who already received it. user_query_email_sender.js (backend/scripts/user_query_email_sender.js:39)
+4. Nodemailer’s per-recipient result is ignored. The helper treats any resolved sendMail() call as success. Nodemailer can report accepted and rejected recipients in that result; with multiple recipients, the primary To address could be rejected while a CC is accepted. The app could then mark the notification sent even though the intended recipient did not receive it. send_email.js (backend/utils/send_email.js:56)
+
+## Missed-email risks
+
+1. Login email can become permanently stuck as “sent” without being sent. login_email_sent is set to TRUE before the SMTP call. Explicit send failures reset it, but a process crash after the flag update and before that reset leaves the user excluded from future pending-email scans. There is no lease or recovery for this state. login_email.js (backend/utils/login_email.js:174)
+2. Several workflow emails have no durable retry path. The RACM submission and no-further-submission handlers call sendEmail() inline and do not persist a retry when it returns false. Deficiency submission/review and approver decision emails log failures without queuing another attempt. control_form.js (backend/controllers/control_form/control_form.js:2856), deficiency_response_notifications.js (backend/utils/deficiency_response_notifications.js:186), approver.js (backend/controllers/approver/approver.js:252)
+3. Password-reset and account-removal emails can be lost after the data change. Password reset updates the stored password before sending; if sending fails, the endpoint still returns its generic success response and does not queue a retry. Account-removal email is sent after the user is deleted, with only a warning on failure, leaving no application record to retry from. auth.js (backend/routes/auth.js:679), company_co.js (backend/controllers/company_co/company_co.js:5889)
+4. Some invalid reminder addresses consume the reminder interval. The approver and deficiency-review reminder jobs update their last-reminded timestamps when the recipient address is invalid. The normal owner reminder advances its next trigger too. If an address is corrected soon afterward, the next email may wait until the configured interval. approver_reminder_emails.js (backend/scripts/reminder_emails/approver_reminder_emails.js:160), deficiency_review_reminder_emails.js (backend/scripts/reminder_emails/deficiency_review_reminder_emails.js:166), reminder_emails.js (backend/scripts/reminder_emails/reminder_emails.js:207)
+
+## Delivery and backlog concerns
+
+The shared helper holds a PostgreSQL advisory lock for each send and enforces a five-second cooldown. That caps the system at roughly 12 emails per minute before SMTP time is included. It also means an otherwise healthy SMTP server cannot be used when the application cannot obtain a database connection. High-volume periods or repeated SMTP failures can delay later notifications. send_email.js (backend/utils/send_email.js:6)
+
+Scheduled jobs are protected against overlap by a shared job lock and per-job coalescing, which is a useful safeguard. The remaining duplicate cases come from delivery ambiguity and the gap between SMTP acceptance and database updates. email_job_runner.js (backend/utils/email_job_runner.js:5), app.js (backend/app.js:147)
+
+## Recommended design direction
+
+Use a durable email outbox: create an email record in the same database transaction as the workflow change, then have a worker claim and deliver it. Track delivery per recipient, including attempts and accepted/rejected outcomes. Give each workflow event a stable unique key to prevent duplicate queue entries, and use expiring claims so a crashed worker’s work can be retried.
+
+Standard SMTP cannot guarantee exactly-once delivery when the connection fails at an ambiguous point. The outbox can make retries and recovery consistent, while provider support or delivery reconciliation can reduce duplicates. Also, reminder address failures should be recorded as blocked or retryable without advancing the “sent” timestamp.
+
+The existing email-delivery tests (backend/tests/email-delivery.test.cjs:1) cover serialization, retry count, and job coalescing. They do not cover partial recipient rejection, crash windows, stuck login-email claims, or partial multi-admin delivery.

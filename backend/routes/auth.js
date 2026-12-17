@@ -686,7 +686,9 @@ router.post('/forgot-password', async (req, res) => {
     const emailSubject = 'Temporary Password for IFC Account';
     const emailText = `Your temporary password is: ${tempPassword}\n\nPlease login and update your password immediately.`;
 
-    const emailSent = await sendEmail(email_id, emailSubject, emailText);
+    const emailSent = await sendEmail(email_id, emailSubject, emailText, {
+      idempotencyKey: `password-reset:${userResult.rows[0].id}:${tempPassword}`,
+    });
 
     if (!emailSent) {
       console.error('Failed to send email, but password was updated');

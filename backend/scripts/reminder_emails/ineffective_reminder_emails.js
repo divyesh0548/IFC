@@ -21,6 +21,7 @@ const { hasAutomaticFailureSchema, getAutoFailGraceDays } = require('../../utils
 const { pool } = require('../../utils/db');
 const { sendEmail } = require('../../utils/send_email');
 const { getCcEmailsForRacm } = require('../../utils/racm_cc_recipients');
+const { utcTs } = require('../../utils/sqlUtcTimestamps');
 const { getCoordinatorEmailForUnit } = require('../../utils/deficiency_response_notifications');
 const {
   isCoordinatorAssignedRacm,
@@ -64,6 +65,7 @@ async function fetchFormsDueForIneffectiveReminder(client, trackingReady = true)
       cf.business_process,
       cf.financial_year AS financial_year,
       cf.ineffective_due_date,
+      ${utcTs('cr.ineffective_reminder_datetime')},
       cf.design_deficiency_desc,
       c.company_name
     FROM control_forms cf
@@ -184,7 +186,16 @@ async function runIneffectiveReminderEmails() {
         )
       );
 
-      const sent = await sendEmail(to, subject, text, ccEmails.length ? { cc: ccEmails } : undefined);
+      const sent = await sendEmail(to, subject, text, {
+        ...(ccEmails.length ? { cc: ccEmails } : {}),
+        idempotencyKey: [
+          'ineffective-reminder',
+          form.form_id,
+          form.ineffective_due_date || '',
+          Number(form.ineffective_reminder_sent_count || 0),
+          form.ineffective_reminder_datetime || 'initial',
+        ].join(':'),
+      });
       if (sent) {
         if (isFinalReminder) {
           await recordFinalIneffectiveReminder(client, form.form_id);

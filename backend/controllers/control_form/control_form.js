@@ -2853,7 +2853,14 @@ async function updateControlForm(req, res) {
                 .filter((email) => email && email !== String(approverEmail || '').trim().toLowerCase())
             )
           );
-          await sendEmail(approverEmail, payload.subject, payload.text, { cc: ccEmails });
+          await sendEmail(approverEmail, payload.subject, payload.text, {
+            cc: ccEmails,
+            idempotencyKey: [
+              'racm-sent-for-approval',
+              updatedRow.form_id,
+              updatedRow.updated_at || updatedRow.approver_due_date || '',
+            ].join(':'),
+          });
         }
       } catch (notifyError) {
         console.error('Error sending sent-for-approval approver email:', notifyError);
@@ -3312,7 +3319,14 @@ async function declareNoFurtherSubmission(req, res) {
           )
         );
 
-        await sendEmail(approverEmail, payload.subject, payload.text, ccEmails.length ? { cc: ccEmails } : undefined);
+        await sendEmail(approverEmail, payload.subject, payload.text, {
+          ...(ccEmails.length ? { cc: ccEmails } : {}),
+          idempotencyKey: [
+            'racm-no-further-submission',
+            normalizedFormId,
+            declarationPayload?.timestamp || `${declarationType}:${ownerComment}`,
+          ].join(':'),
+        });
       }
     } catch (notifyError) {
       console.error('Error sending no further submission declaration email:', notifyError);

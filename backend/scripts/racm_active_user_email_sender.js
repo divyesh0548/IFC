@@ -49,7 +49,10 @@ async function runPendingRacmActiveUserEmails() {
         formId: row.form_id,
         excludeEmail: processOwnerEmail,
       });
-      const emailSent = await sendEmail(processOwnerEmail, payload.subject, payload.text, { cc: ccEmails });
+      const emailSent = await sendEmail(processOwnerEmail, payload.subject, payload.text, {
+        cc: ccEmails,
+        idempotencyKey: `racm-active:${row.form_id}:${processOwnerEmail}:${row.control_updated_at || ''}`,
+      });
       if (!emailSent) {
         console.warn(`[racm-active-user-email] Failed email for form ${row.form_id}`);
         continue;

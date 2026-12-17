@@ -5919,13 +5919,15 @@ async function deleteUsers(req, res) {
       return [deactivatedCount, deletedUsers.count];
     });
 
-    for (const emailId of authorizedEmails) {
+    for (const [index, emailId] of authorizedEmails.entries()) {
       try {
         const subject = 'IFC : Account Removed';
         const text = coordinatorDisplayName
           ? `Your account has been removed by Company Coordinator ${coordinatorDisplayName}.`
           : 'Your account has been removed by the Company Coordinator.';
-        const emailSent = await sendEmail(emailId, subject, text);
+        const emailSent = await sendEmail(emailId, subject, text, {
+          idempotencyKey: `user-removed:${authorizedUserIds[index]}`,
+        });
         if (!emailSent) {
           console.warn(`Warning: failed to send user deletion email to ${emailId}`);
         }

@@ -187,7 +187,10 @@ async function notifyDeficiencyResponseSubmitted({
     approverEmail,
     emailSubject,
     emailBody,
-    { cc: ccEmails }
+    {
+      cc: ccEmails,
+      idempotencyKey: `deficiency-response-submitted:${form?.form_id || ''}:${deficiencyResponse?.current_submission?.id || ''}`,
+    }
   );
 
   if (!emailSent) {
@@ -266,7 +269,15 @@ async function notifyDeficiencyResponseReviewed({
     submittedByEmail,
     subject,
     emailBody,
-    { cc: ccEmails }
+    {
+      cc: ccEmails,
+      idempotencyKey: [
+        'deficiency-response-reviewed',
+        form?.form_id || '',
+        deficiencyResponse?.current_submission?.id || '',
+        deficiencyResponse?.current_submission?.reviewed_at || normalizedDecision,
+      ].join(':'),
+    }
   );
 
   if (!emailSent) {

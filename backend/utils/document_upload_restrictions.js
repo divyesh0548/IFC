@@ -27,6 +27,8 @@ const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
   '.ppsx',
   '.ppsm',
   '.txt',
+  '.zip',
+  '.rar',
   '.jpg',
   '.jpeg',
   '.png',
@@ -37,16 +39,16 @@ const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
   '.tiff',
 ]);
 
-const DOCUMENT_UPLOAD_MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+const DOCUMENT_UPLOAD_MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 
 const DOCUMENT_UPLOAD_INVALID_TYPE_MESSAGE =
-  'Invalid file type. Allowed file types: PDF, Excel, PowerPoint, Word, TXT, and image files.';
+  'Invalid file type. Allowed file types: PDF, Excel, PowerPoint, Word, TXT, ZIP, RAR, and image files.';
 
 const DOCUMENT_UPLOAD_INVALID_SIZE_MESSAGE =
-  'Each uploaded document must be 25 MB or smaller';
+  'Each uploaded document must be 100 MB or smaller';
 
 const DEFICIENCY_RESPONSE_INVALID_SIZE_MESSAGE =
-  'Each deficiency response document must be 25 MB or smaller';
+  'Each deficiency response document must be 100 MB or smaller';
 
 function documentUploadFileFilter(req, file, cb) {
   const extension = path.extname(String(file?.originalname || '')).toLowerCase();
