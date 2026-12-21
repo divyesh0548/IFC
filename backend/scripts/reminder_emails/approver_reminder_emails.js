@@ -26,7 +26,6 @@ const {
   IST_CURRENT_DATE_SQL,
   formatReminderTimestampForLog,
   formatDueDateForEmail,
-  getApproverReminderIntervalDays,
 } = require('../../utils/controls_reminder');
 const { utcTs } = require('../../utils/sqlUtcTimestamps');
 const { buildPendingApprovalRacmDetailsSection } = require('../../utils/racm_email_details');
@@ -44,6 +43,8 @@ async function fetchFormsDueForApproverReminder(client) {
   const query = `
     SELECT
       cf.form_id,
+      cf.approver_due_date::text AS event_due_date,
+      cr.reminder_to_approver_datetime::text AS event_reminder_time,
       cf.company_identifier,
       cf.unit_id,
       cf.control_number,
@@ -151,8 +152,6 @@ async function runApproverReminderEmails() {
     const forms = await fetchFormsDueForApproverReminder(client);
     if (forms.length === 0) return;
 
-    const intervalDays = getApproverReminderIntervalDays();
-
     for (const form of forms) {
       const to = String(form.approver_email_id || '').trim();
 
@@ -161,7 +160,7 @@ async function runApproverReminderEmails() {
         console.warn(
           `[approver_reminder_emails] form_id=${form.form_id} has invalid/empty approver_email_id "${to}", skipped email, updated last reminder_to_approver_datetime to ${
             formatReminderTimestampForLog(updatedAt) || 'null'
-          } (interval=${intervalDays}d)`
+          }`
         );
         continue;
       }
@@ -184,18 +183,18 @@ async function runApproverReminderEmails() {
         idempotencyKey: [
           'approver-reminder',
           form.form_id,
+          form.event_due_date || '',
+          form.event_reminder_time || 'initial',
+        ].join(':'),
+        legacyKey: [
+          'approver-reminder',
+          form.form_id,
           form.approver_due_date || '',
           form.reminder_to_approver_datetime || 'initial',
         ].join(':'),
+        onDelivered: (tx) => updateReminderToApproverDatetime(tx, form.form_id),
       });
-      if (sent) {
-        const updatedAt = await updateReminderToApproverDatetime(client, form.form_id);
-        devLog(
-          `[approver_reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, last reminder_to_approver_datetime=${
-            formatReminderTimestampForLog(updatedAt) || 'null'
-          } (interval=${intervalDays}d)`
-        );
-      }
+      if (sent) devLog(`[approver_reminder_emails] Recorded reminder to ${to} for form_id=${form.form_id}`);
     }
   } catch (err) {
     console.error('[approver_reminder_emails] Error:', err);

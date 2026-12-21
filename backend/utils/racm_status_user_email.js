@@ -215,6 +215,8 @@ const RACM_STATUS_EMAIL_SELECT = `
     cf.unit_id,
     cf.active,
     cf.updated_at AS control_updated_at,
+    cf.status_email_version::text AS status_email_version,
+    cf.inactive_mail_pending,
     cf.assigned_to_coordinator,
     LOWER(TRIM(cf.control_owner)) AS control_owner_email,
     NULLIF(TRIM(owner.emp_name), '') AS control_owner_name,
@@ -244,6 +246,25 @@ const RACM_STATUS_EMAIL_SELECT = `
     ON c.company_identifier = cf.company_identifier
 `;
 
+function statusDeliveryOptions(row) {
+  const active = row.active === true;
+  const prefix = active ? 'racm-active' : 'racm-inactive';
+  const event = [prefix, row.form_id, row.control_owner_email].join(':');
+  return {
+    idempotencyKey: [event, 'version', row.status_email_version].join(':'),
+    legacyKey: row.status_email_version === '0' ? [event, row.control_updated_at || ''].join(':') : undefined,
+    // An older delivery must never clear a new assignment or activation.
+    onDelivered: (tx) => tx.query(`
+      UPDATE control_forms
+      SET ${active ? 'user_mail_sent = TRUE' : 'inactive_mail_pending = FALSE'},
+          updated_at = CURRENT_TIMESTAMP
+      WHERE form_id = $1 AND status_email_version = $2::bigint
+        AND LOWER(TRIM(control_owner)) = $3 AND assigned_to_coordinator IS NOT TRUE
+        AND ${active ? 'active IS TRUE AND user_mail_sent IS NOT TRUE' : 'active IS NOT TRUE AND inactive_mail_pending IS TRUE'}
+    `, [row.form_id, row.status_email_version, row.control_owner_email]),
+  };
+}
+
 async function sendInactiveRacmUserEmailForFormId(formId) {
   const normalizedFormId = String(formId || '').trim();
   if (!normalizedFormId) return false;
@@ -259,7 +280,7 @@ async function sendInactiveRacmUserEmailForFormId(formId) {
   if (result.rows.length === 0) return false;
 
   const row = result.rows[0];
-  if (row.active === true) return false;
+  if (row.active === true || !row.inactive_mail_pending) return false;
   if (row.assigned_to_coordinator === true) return false;
 
   const processOwnerEmail = String(row.control_owner_email || '').trim().toLowerCase();
@@ -288,7 +309,7 @@ async function sendInactiveRacmUserEmailForFormId(formId) {
 
   const emailSent = await sendEmail(processOwnerEmail, payload.subject, payload.text, {
     cc: ccEmails,
-    idempotencyKey: `racm-inactive:${row.form_id}:${processOwnerEmail}:${row.control_updated_at || ''}`,
+    ...statusDeliveryOptions(row),
   });
   if (!emailSent) {
     console.warn(`[racm-inactive-user-email] Failed email for form ${normalizedFormId}`);
@@ -309,4 +330,5 @@ module.exports = {
   sendInactiveRacmUserEmailForFormId,
   fetchCustomTemplate,
   RACM_STATUS_EMAIL_SELECT,
+  statusDeliveryOptions,
 };

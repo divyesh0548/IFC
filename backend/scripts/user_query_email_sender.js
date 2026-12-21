@@ -36,10 +36,16 @@ async function runPendingUserQueryEmails() {
     });
 
     try {
+      const deliveryGroup = siteadminEmails.map(email => `user-query:${row.id}:siteadmin:${email.toLowerCase()}`);
       let allSent = true;
-      for (const adminEmail of siteadminEmails) {
+      for (const [index, adminEmail] of siteadminEmails.entries()) {
         const emailSent = await sendEmail(adminEmail, payload.subject, payload.text, {
-          idempotencyKey: `user-query:${row.id}:siteadmin:${adminEmail.toLowerCase()}`,
+          idempotencyKey: deliveryGroup[index],
+          deliveryGroup,
+          onDelivered: (tx) => tx.query(
+            'UPDATE user_query SET mail_sent_to_admin = TRUE WHERE id = $1 AND NOT mail_sent_to_admin',
+            [row.id]
+          ),
         });
         if (!emailSent) {
           allSent = false;
@@ -49,10 +55,6 @@ async function runPendingUserQueryEmails() {
 
       if (!allSent) continue;
 
-      await prisma.userQuery.update({
-        where: { id: row.id },
-        data: { mailSentToAdmin: true },
-      });
       devLog(`[user-query-email] Notification sent for query ${row.id}`);
     } catch (error) {
       console.error(`[user-query-email] Error processing query ${row.id}:`, error);

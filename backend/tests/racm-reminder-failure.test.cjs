@@ -34,11 +34,20 @@ async function run({
     }, release() { events.push('release'); },
   };
   const module = { exports: {} };
-  vm.runInNewContext(source, { module, console: { log() {}, warn() {}, error(error) { assert.fail(String(error)); } },
+  vm.runInNewContext(source, { module, console: { log() {}, warn() {}, error(message, error) { throw error || new Error(message); } },
     require(name) {
+      if (name.endsWith('/logger')) return { devLog() {} };
+      if (name.endsWith('/sqlUtcTimestamps')) return require('../utils/sqlUtcTimestamps');
       if (name.endsWith('/db')) return { pool: { connect: async () => client } };
       if (name.endsWith('/racm_failure')) return { getAutoFailGraceDays: () => 2, hasAutomaticFailureSchema: async () => schemaReady };
-      if (name.endsWith('/send_email')) return { sendEmail: async (to, subject, text) => { message = { to, subject, text }; events.push('send'); return sent; } };
+      if (name.endsWith('/send_email')) return {
+        async sendEmail(to, subject, text, options) {
+          message = { to, subject, text };
+          events.push('send');
+          if (sent) await options.onDelivered(client);
+          return sent;
+        },
+      };
       if (name.endsWith('/racm_cc_recipients')) return { getCcEmailsForRacm: async () => [] };
       if (name.endsWith('/deficiency_response_notifications')) return { getCoordinatorEmailForUnit: async () => null };
       if (name.endsWith('/racm_coordinator_assignment')) return {

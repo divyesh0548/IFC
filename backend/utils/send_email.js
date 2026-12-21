@@ -70,7 +70,7 @@ function logSmtpError(error, recipient, attempt, messageId) {
   }
 }
 
-function classifySmtpFailure(error) {
+function classifySmtpFailure(error, scheduled) {
   const responseCode = Number(error?.responseCode);
   if (responseCode >= 400 && responseCode < 500) {
     // The server explicitly refused this attempt, so a retry cannot duplicate it.
@@ -85,6 +85,13 @@ function classifySmtpFailure(error) {
 
   if (command === 'DATA') {
     // The server may have accepted the message before the connection failed.
+    return 'unknown';
+  }
+
+  // Nodemailer also labels socket failures while awaiting final acceptance as CONN.
+  if (scheduled && command === 'CONN') {
+    if (PRE_CONNECTION_FAILURES.has(code) || code === 'EDNS'
+      || ['Connection timeout', 'Greeting never received'].includes(error.message)) return 'retryable';
     return 'unknown';
   }
 
@@ -128,13 +135,12 @@ function hashDeliveryInputs(idempotencyKey, payload) {
   };
 }
 
-async function beginEmailDelivery(client, keyHash, payloadHash, messageId) {
+async function beginEmailDelivery(client, keyHash, payloadHash, messageId, scheduled) {
   const result = await client.query(
     `
       SELECT payload_hash, status
       FROM email_send_idempotency
       WHERE idempotency_key = $1
-      FOR UPDATE
     `,
     [keyHash]
   );
@@ -147,49 +153,49 @@ async function beginEmailDelivery(client, keyHash, payloadHash, messageId) {
           idempotency_key, payload_hash, status, message_id, attempt_count,
           created_at, updated_at
         )
-        VALUES ($1, $2, 'sending', $3, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        VALUES ($1, $2, $4, $3, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       `,
-      [keyHash, payloadHash, messageId]
+      [keyHash, payloadHash, messageId, scheduled ? 'reserved' : 'sending']
     );
     return { action: 'send' };
   }
 
-  if (existing.payload_hash !== payloadHash) {
+  // The send lock spans the whole attempt. A dispatch still open here lost its
+  // worker before recording the SMTP result. Only reconciliation can resolve it.
+  if (existing.status === 'dispatching' || (scheduled && ['sending', 'unknown'].includes(existing.status))) {
+    await finishEmailDelivery(client, keyHash, 'needs_review', new Error('Previous SMTP outcome unconfirmed'));
+    console.error(`[email] Check SMTP delivery before retrying ${messageId}.`);
+    return { action: 'stop' };
+  }
+  if (existing.status === 'needs_review') return { action: 'stop' };
+  if (existing.status === 'acknowledged') return { action: 'already_sent' };
+  if (existing.status === 'accepted') return { action: scheduled ? 'acknowledge' : 'already_sent' };
+  if (scheduled && existing.status === 'sent') {
+    // A previous backend may have recorded SMTP success before the job update.
+    await finishEmailDelivery(client, keyHash, 'accepted');
+    return { action: 'acknowledge' };
+  }
+  if (existing.payload_hash !== payloadHash && !(scheduled && existing.status === 'failed')) {
     console.error(`[email] Idempotency key reused with a different email payload (${keyHash}).`);
-    return { action: 'stop', reason: 'key_payload_mismatch' };
+    return { action: 'stop' };
   }
-
-  if (existing.status === 'sent') {
-    return { action: 'already_sent' };
+  if (existing.status === 'sent') return { action: 'already_sent' };
+  if (existing.status === 'sending') {
+    await finishEmailDelivery(client, keyHash, 'unknown', new Error('Previous send ended before its outcome was recorded'));
+    return { action: 'stop' };
   }
-
-  if (existing.status === 'unknown' || existing.status === 'sending') {
-    if (existing.status === 'sending') {
-      await client.query(
-        `
-          UPDATE email_send_idempotency
-          SET status = 'unknown',
-              last_error = COALESCE(last_error, 'Previous send ended before its outcome was recorded'),
-              updated_at = CURRENT_TIMESTAMP
-          WHERE idempotency_key = $1
-        `,
-        [keyHash]
-      );
-      console.error(`[email] Delivery outcome is unknown; suppressing resend for ${messageId}.`);
-    }
-    return { action: 'stop', reason: 'unknown_delivery' };
-  }
+  if (existing.status !== 'failed' && existing.status !== 'reserved') return { action: 'stop' };
 
   await client.query(
     `
       UPDATE email_send_idempotency
-      SET status = 'sending',
+      SET status = $3, payload_hash = $4,
           message_id = $2,
           last_error = NULL,
           updated_at = CURRENT_TIMESTAMP
       WHERE idempotency_key = $1
     `,
-    [keyHash, messageId]
+    [keyHash, messageId, scheduled ? 'reserved' : 'sending', payloadHash]
   );
   return { action: 'send' };
 }
@@ -198,7 +204,8 @@ async function cleanupExpiredEmailDeliveries(client) {
   await client.query(
     `
       DELETE FROM email_send_idempotency
-      WHERE updated_at < CURRENT_TIMESTAMP - ($1::text || ' minutes')::interval
+      WHERE status IN ('sent', 'failed', 'unknown', 'sending', 'reserved', 'acknowledged')
+        AND updated_at < CURRENT_TIMESTAMP - ($1::text || ' minutes')::interval
     `,
     [EMAIL_IDEMPOTENCY_RETENTION_MINUTES]
   );
@@ -230,16 +237,17 @@ async function runEmailIdempotencyCleanup() {
   }
 }
 
-async function recordEmailAttempt(client, keyHash) {
-  await client.query(
+async function recordEmailAttempt(client, keyHash, scheduled) {
+  const attempt = await client.query(
     `
       UPDATE email_send_idempotency
-      SET attempt_count = attempt_count + 1,
+      SET attempt_count = attempt_count + 1, status = $2,
           updated_at = CURRENT_TIMESTAMP
-      WHERE idempotency_key = $1 AND status = 'sending'
+      WHERE idempotency_key = $1 AND status IN ('sending', 'reserved', 'dispatching')
     `,
-    [keyHash]
+    [keyHash, scheduled ? 'dispatching' : 'sending']
   );
+  if (attempt.rowCount === 0) throw new Error('Email reservation lost');
 }
 
 async function finishEmailDelivery(client, keyHash, status, error = null) {
@@ -248,7 +256,7 @@ async function finishEmailDelivery(client, keyHash, status, error = null) {
       UPDATE email_send_idempotency
       SET status = $2::varchar,
           last_error = $3,
-          sent_at = CASE WHEN $2::varchar = 'sent' THEN CURRENT_TIMESTAMP ELSE sent_at END,
+          sent_at = CASE WHEN $2::varchar IN ('sent', 'accepted') THEN COALESCE(sent_at, CURRENT_TIMESTAMP) ELSE sent_at END,
           updated_at = CURRENT_TIMESTAMP
       WHERE idempotency_key = $1
     `,
@@ -256,16 +264,47 @@ async function finishEmailDelivery(client, keyHash, status, error = null) {
   );
 }
 
-async function sendWithRetries(mailOptions, recipient, expectedRecipients, client, keyHash) {
+// Persist acceptance before this transaction. If any statement fails the next
+// job can retry only the database work, even after the normal cleanup window.
+async function acknowledgeDelivery(client, keyHash, options) {
+  const keys = options.deliveryGroup
+    ? [...new Set(options.deliveryGroup.map(key => hashDeliveryInputs(key, null).keyHash))]
+    : [keyHash];
+  if (!keys.includes(keyHash)) throw new Error('Missing delivery key in group');
+  await client.query('BEGIN');
+  try {
+    const result = await client.query(`
+      UPDATE email_send_idempotency
+      SET status = 'acknowledged', updated_at = CURRENT_TIMESTAMP
+      WHERE idempotency_key = ANY($1::varchar[]) AND status = 'accepted'
+    `, [keys]);
+    if (result.rowCount === 0) throw new Error('Accepted delivery is missing');
+    if (result.rowCount !== keys.length) {
+      // User queries stay pending until every site admin has accepted mail.
+      await client.query('ROLLBACK');
+      return;
+    }
+    await options.onDelivered(client);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
+async function sendWithRetries(mailOptions, recipient, expectedRecipients, client, keyHash, scheduled) {
   for (let attempt = 1; attempt <= SMTP_RETRIES + 1; attempt += 1) {
     let transporter;
     let smtpAttemptStarted = false;
     let retryDelay = 0;
     try {
-      await recordEmailAttempt(client, keyHash);
+      await recordEmailAttempt(client, keyHash, scheduled);
       transporter = nodemailer.createTransport(getSmtpConfig());
       smtpAttemptStarted = true;
       const info = await transporter.sendMail(mailOptions);
+      if (scheduled && !Array.isArray(info?.accepted)) {
+        return { status: 'unknown', error: new Error('Missing SMTP acceptance details') };
+      }
       const rejectedRecipients = getRejectedRecipients(info, expectedRecipients);
       if (rejectedRecipients.length > 0) {
         const error = new Error(`SMTP did not accept every recipient: ${rejectedRecipients.join(', ')}`);
@@ -276,7 +315,7 @@ async function sendWithRetries(mailOptions, recipient, expectedRecipients, clien
       return { status: 'sent' };
     } catch (error) {
       logSmtpError(error, recipient, attempt, mailOptions.messageId);
-      const failureClass = smtpAttemptStarted ? classifySmtpFailure(error) : 'failed';
+      const failureClass = smtpAttemptStarted ? classifySmtpFailure(error, scheduled) : 'failed';
       if (failureClass === 'unknown') {
         return { status: 'unknown', error };
       }
@@ -302,11 +341,13 @@ async function sendWithRetries(mailOptions, recipient, expectedRecipients, clien
 /**
  * Send plain-text email via SMTP. Supply a stable idempotencyKey for the
  * business event; delivery outcomes are persisted in PostgreSQL so retries
- * after a process restart cannot resend a previously accepted message.
+ * can resume after restart. Scheduled jobs supply onDelivered(tx) to commit
+ * their source update with the acknowledgement. A deliveryGroup lists all
+ * recipient keys that must succeed before that update can run.
  * @param {string} to
  * @param {string} subject
  * @param {string} text
- * @param {{ cc?: string[] | string, idempotencyKey?: string }} [options]
+ * @param {{ cc?: string[] | string, idempotencyKey?: string, onDelivered?: Function, deliveryGroup?: string[], legacyKey?: string }} [options]
  * @returns {Promise<boolean>}
  */
 async function sendEmail(to, subject, text, options = {}) {
@@ -322,6 +363,8 @@ async function sendEmail(to, subject, text, options = {}) {
     ? options.cc.map((email) => String(email || '').trim()).filter(Boolean)
     : (options.cc ? [String(options.cc).trim()].filter(Boolean) : []);
   const idempotencyKey = String(options.idempotencyKey || '').trim();
+  const scheduled = typeof options.onDelivered === 'function';
+  if (scheduled && !idempotencyKey) throw new Error('Scheduled delivery requires an event key');
   if (!idempotencyKey) {
     console.warn('[email] No idempotencyKey was provided; this call cannot be deduplicated across separate invocations.');
   }
@@ -347,14 +390,20 @@ async function sendEmail(to, subject, text, options = {}) {
     const client = await pool.connect();
     let hasLock = false;
     let shouldCooldown = false;
-    let keyHash = null;
     try {
       await client.query('SELECT pg_advisory_lock($1)', [EMAIL_SEND_ADVISORY_LOCK_KEY]);
       hasLock = true;
 
       await cleanupExpiredEmailDeliveries(client);
       const hashes = hashDeliveryInputs(idempotencyKey, payload);
-      keyHash = hashes.keyHash;
+      const keyHash = hashes.keyHash;
+      if (options.legacyKey && options.legacyKey !== idempotencyKey) {
+        // Preserve recent receipts created with the old timestamp-based keys.
+        await client.query(`UPDATE email_send_idempotency SET idempotency_key = $1
+          WHERE idempotency_key = $2 AND NOT EXISTS (
+            SELECT 1 FROM email_send_idempotency WHERE idempotency_key = $1
+          )`, [keyHash, hashDeliveryInputs(options.legacyKey, null).keyHash]);
+      }
       const messageId = `<${keyHash}@ifc-prisma.invalid>`;
       mailOptions.messageId = messageId;
 
@@ -362,30 +411,29 @@ async function sendEmail(to, subject, text, options = {}) {
         client,
         keyHash,
         hashes.payloadHash,
-        messageId
+        messageId,
+        scheduled
       );
       if (reservation.action === 'already_sent') return true;
-      if (reservation.action !== 'send') return false;
-
-      shouldCooldown = true;
-      const result = await sendWithRetries(
-        mailOptions,
-        recipient,
-        expectedRecipients,
-        client,
-        keyHash
-      );
-      await finishEmailDelivery(client, keyHash, result.status, result.error);
-      return result.status === 'sent';
-    } catch (error) {
-      console.error(`[email] Unexpected send failure for ${recipient}:`, error);
-      if (keyHash) {
-        try {
-          await finishEmailDelivery(client, keyHash, 'unknown', error);
-        } catch (recordError) {
-          console.error('[email] Could not persist the email delivery outcome:', recordError?.message || recordError);
+      if (reservation.action === 'stop') return false;
+      if (reservation.action === 'send') {
+        shouldCooldown = true;
+        const result = await sendWithRetries(mailOptions, recipient, expectedRecipients, client, keyHash, scheduled);
+        let status = result.status;
+        if (scheduled && status === 'sent') status = 'accepted';
+        if (scheduled && status === 'unknown') {
+          status = 'needs_review';
+          console.error(`[email] SMTP outcome requires review for ${messageId}`, result.error?.message);
         }
+        await finishEmailDelivery(client, keyHash, status, result.error);
+        if (result.status !== 'sent') return false;
       }
+      if (scheduled) await acknowledgeDelivery(client, keyHash, options);
+      return true;
+    } catch (error) {
+      // Never downgrade a durable acceptance on a failed acknowledgement or
+      // ambiguous COMMIT. A lost SMTP outcome stays protected as dispatching.
+      console.error(`[email] Delivery or database update failed for ${recipient} (${mailOptions.messageId}):`, error);
       return false;
     } finally {
       // Keep sequential email loops from preparing the next message until the

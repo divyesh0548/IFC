@@ -167,28 +167,25 @@ async function runPendingChangeRequestCoordinatorEmails({ requestId = null } = {
       const payload = buildChangeRequestCoordinatorEmail(changeRequest);
       const emailSent = await sendEmail(coordinatorEmail, payload.subject, payload.text, {
         idempotencyKey: `change-request:${changeRequest.request_id}:coordinator:${coordinatorEmail.toLowerCase()}`,
+        onDelivered: (tx) => tx.query(
+          `
+            UPDATE change_request
+            SET coordinator_email_sent = TRUE,
+                coordinator_email_sent_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
+                updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+            WHERE id = $1
+              AND COALESCE(coordinator_email_sent, FALSE) = FALSE
+          `,
+          [changeRequest.id]
+        ),
       });
       if (!emailSent) {
-        console.warn(`[change-request-email] Failed notification for request ${changeRequest.request_id}; it will retry.`);
+        console.warn(`[change-request-email] Notification for request ${changeRequest.request_id} remains pending.`);
         continue;
       }
 
-      const updated = await client.query(
-        `
-          UPDATE change_request
-          SET coordinator_email_sent = TRUE,
-              coordinator_email_sent_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
-              updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
-          WHERE id = $1
-            AND COALESCE(coordinator_email_sent, FALSE) = FALSE
-          RETURNING id
-        `,
-        [changeRequest.id]
-      );
-      if (updated.rows.length > 0) {
-        sent += 1;
-        devLog(`[change-request-email] Coordinator notification sent for request ${changeRequest.request_id}.`);
-      }
+      sent += 1;
+      devLog(`[change-request-email] Coordinator notification sent for request ${changeRequest.request_id}.`);
     }
 
     return { sent, skipped: false };
@@ -273,28 +270,25 @@ async function runPendingChangeRequestReviewEmails({ requestId = null } = {}) {
       const payload = buildChangeRequestReviewEmail(changeRequest);
       const emailSent = await sendEmail(requesterEmail, payload.subject, payload.text, {
         idempotencyKey: `change-request:${changeRequest.request_id}:requester-review`,
+        onDelivered: (tx) => tx.query(
+          `
+            UPDATE change_request
+            SET requester_review_email_sent = TRUE,
+                requester_review_email_sent_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
+                updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+            WHERE id = $1
+              AND COALESCE(requester_review_email_sent, FALSE) = FALSE
+          `,
+          [changeRequest.id]
+        ),
       });
       if (!emailSent) {
-        console.warn(`[change-request-review-email] Failed notification for request ${changeRequest.request_id}; it will retry.`);
+        console.warn(`[change-request-review-email] Notification for request ${changeRequest.request_id} remains pending.`);
         continue;
       }
 
-      const updated = await client.query(
-        `
-          UPDATE change_request
-          SET requester_review_email_sent = TRUE,
-              requester_review_email_sent_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
-              updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
-          WHERE id = $1
-            AND COALESCE(requester_review_email_sent, FALSE) = FALSE
-          RETURNING id
-        `,
-        [changeRequest.id]
-      );
-      if (updated.rows.length > 0) {
-        sent += 1;
-        devLog(`[change-request-review-email] Process owner notification sent for request ${changeRequest.request_id}.`);
-      }
+      sent += 1;
+      devLog(`[change-request-review-email] Process owner notification sent for request ${changeRequest.request_id}.`);
     }
 
     return { sent, skipped: false };

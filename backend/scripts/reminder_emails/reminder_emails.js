@@ -78,6 +78,8 @@ async function fetchFormsDueForReminder(client) {
   const query = `
     SELECT
       cf.form_id,
+      cf.due_date::text AS event_due_date,
+      cr.reminder_datetime::text AS event_reminder_time,
       cf.company_identifier,
       cf.unit_id,
       cf.control_owner,
@@ -237,29 +239,22 @@ async function runReminderEmails() {
         idempotencyKey: [
           'owner-reminder',
           form.form_id,
+          form.event_due_date || '',
+          sentCount,
+          form.event_reminder_time || 'initial',
+        ].join(':'),
+        legacyKey: [
+          'owner-reminder',
+          form.form_id,
           form.due_date || '',
           sentCount,
           form.reminder_datetime || 'initial',
         ].join(':'),
+        onDelivered: (tx) => isFinalReminder
+          ? recordFinalProcessOwnerReminder(tx, form.form_id)
+          : recordNormalProcessOwnerReminder(tx, form.form_id, form.reminder_frequency),
       });
-      if (!sent) continue;
-
-      if (isFinalReminder) {
-        const closedAt = await recordFinalProcessOwnerReminder(client, form.form_id);
-        devLog(
-          `[reminder_emails] Sent final reminder to ${to} for form_id=${form.form_id}, closed cycle at ${
-            formatReminderTimestampForLog(closedAt) || 'null'
-          }`
-        );
-        continue;
-      }
-
-      const updated = await recordNormalProcessOwnerReminder(client, form.form_id, form.reminder_frequency);
-      devLog(
-        `[reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, sent_count=${
-          updated?.reminder_sent_count ?? 'unknown'
-        }, updated reminder_datetime to ${formatReminderTimestampForLog(updated?.reminder_datetime) || 'null'}`
-      );
+      if (sent) devLog(`[reminder_emails] Recorded reminder to ${to} for form_id=${form.form_id}`);
     }
   } catch (err) {
     console.error('[reminder_emails] Error:', err);

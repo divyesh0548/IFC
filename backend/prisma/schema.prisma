@@ -172,6 +172,7 @@ model ControlForm {
   lastRejectedAt             DateTime?                @map("last_rejected_at") @db.Timestamp(6)
   pendingChanges             Boolean?                 @default(false) @map("pending_changes")
   userMailSent               Boolean?                 @default(false) @map("user_mail_sent")
+  statusEmailVersion         BigInt                   @default(0) @map("status_email_version") @ignore
   inactiveMailPending        Boolean?                 @default(false) @map("inactive_mail_pending")
   deficiencyActionStatus     Boolean?                 @default(false) @map("deficiency_action_status")
   deficiencyResponseStatus   String?                  @map("deficiency_response_status") @db.VarChar(50)

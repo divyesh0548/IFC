@@ -5,6 +5,7 @@ const { getCcEmailsForRacm } = require('../utils/racm_cc_recipients');
 const {
   buildRacmInactiveUserEmail,
   RACM_STATUS_EMAIL_SELECT,
+  statusDeliveryOptions,
 } = require('../utils/racm_status_user_email');
 
 async function runPendingRacmInactiveUserEmails() {
@@ -49,22 +50,13 @@ async function runPendingRacmInactiveUserEmails() {
       });
       const emailSent = await sendEmail(processOwnerEmail, payload.subject, payload.text, {
         cc: ccEmails,
-        idempotencyKey: `racm-inactive:${row.form_id}:${processOwnerEmail}:${row.control_updated_at || ''}`,
+        ...statusDeliveryOptions(row),
       });
       if (!emailSent) {
         console.warn(`[racm-inactive-user-email] Failed email for form ${row.form_id}`);
         continue;
       }
 
-      await queryWithRetry(
-        `
-          UPDATE control_forms
-          SET inactive_mail_pending = FALSE,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE form_id = $1
-        `,
-        [row.form_id]
-      );
       devLog(`[racm-inactive-user-email] Email sent and marked for form ${row.form_id}`);
     } catch (error) {
       console.error(`[racm-inactive-user-email] Error processing form ${row.form_id}:`, error);

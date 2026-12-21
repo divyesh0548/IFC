@@ -34,8 +34,6 @@ const {
   buildIneffectiveReminderDatetimeDueSql,
   IST_CURRENT_DATE_SQL,
   NOT_EFFECTIVE_CONCLUSION_WHERE_SQL,
-  formatReminderTimestampForLog,
-  getIneffectiveReminderIntervalDays,
 } = require('../../utils/controls_reminder');
 const { buildRacmDetailsSection } = require('../../utils/racm_email_details');
 const { buildUserFormDetailUrl } = require('../../utils/racm_status_user_email');
@@ -52,6 +50,8 @@ async function fetchFormsDueForIneffectiveReminder(client, trackingReady = true)
   const query = `
     SELECT
       cf.form_id,
+      cf.ineffective_due_date::text AS event_due_date,
+      cr.ineffective_reminder_datetime::text AS event_reminder_time,
       ${trackingReady ? 'COALESCE(cr.ineffective_reminder_sent_count, 0)' : '0'} AS ineffective_reminder_sent_count,
       cf.control_number,
       cf.company_identifier,
@@ -136,7 +136,6 @@ async function runIneffectiveReminderEmails() {
     const trackingReady = await hasAutomaticFailureSchema(client);
     const forms = await fetchFormsDueForIneffectiveReminder(client, trackingReady);
     if (forms.length === 0) return;
-    const intervalDays = getIneffectiveReminderIntervalDays();
 
     for (const form of forms) {
       const processOwnerEmail = String(form.control_owner || '').trim();
@@ -191,23 +190,22 @@ async function runIneffectiveReminderEmails() {
         idempotencyKey: [
           'ineffective-reminder',
           form.form_id,
+          form.event_due_date || '',
+          Number(form.ineffective_reminder_sent_count || 0),
+          form.event_reminder_time || 'initial',
+        ].join(':'),
+        legacyKey: [
+          'ineffective-reminder',
+          form.form_id,
           form.ineffective_due_date || '',
           Number(form.ineffective_reminder_sent_count || 0),
           form.ineffective_reminder_datetime || 'initial',
         ].join(':'),
+        onDelivered: (tx) => isFinalReminder
+          ? recordFinalIneffectiveReminder(tx, form.form_id)
+          : updateIneffectiveReminderDatetime(tx, form.form_id, { trackCount: trackingReady }),
       });
-      if (sent) {
-        if (isFinalReminder) {
-          await recordFinalIneffectiveReminder(client, form.form_id);
-          continue;
-        }
-        const updatedAt = await updateIneffectiveReminderDatetime(client, form.form_id, { trackCount: trackingReady });
-        devLog(
-          `[ineffective_reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, last ineffective_reminder_datetime=${
-            formatReminderTimestampForLog(updatedAt) || 'null'
-          } (interval=${intervalDays}d)`
-        );
-      }
+      if (sent) devLog(`[ineffective_reminder_emails] Recorded reminder to ${to} for form_id=${form.form_id}`);
     }
   } catch (err) {
     console.error('[ineffective_reminder_emails] Error:', err);

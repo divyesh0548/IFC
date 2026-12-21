@@ -26,7 +26,6 @@ const {
   IST_CURRENT_DATE_SQL,
   formatReminderTimestampForLog,
   formatDueDateForEmail,
-  getDeficiencyReviewReminderIntervalDays,
 } = require('../../utils/controls_reminder');
 const { utcTs } = require('../../utils/sqlUtcTimestamps');
 const { buildApproverFormDetailUrl } = require('../../utils/racm_status_user_email');
@@ -44,6 +43,8 @@ async function fetchFormsDueForDeficiencyReviewReminder(client) {
   const query = `
     SELECT
       cf.form_id,
+      cf.deficiency_review_due_date::text AS event_due_date,
+      cr.deficiency_review_reminder_datetime::text AS event_reminder_time,
       cf.company_identifier,
       cf.unit_id,
       cf.control_number,
@@ -158,8 +159,6 @@ async function runDeficiencyReviewReminderEmails() {
     const forms = await fetchFormsDueForDeficiencyReviewReminder(client);
     if (forms.length === 0) return;
 
-    const intervalDays = getDeficiencyReviewReminderIntervalDays();
-
     for (const form of forms) {
       const to = String(form.approver_email_id || '').trim();
 
@@ -168,7 +167,7 @@ async function runDeficiencyReviewReminderEmails() {
         console.warn(
           `[deficiency_review_reminder_emails] form_id=${form.form_id} has invalid/empty approver_email_id "${to}", skipped email, updated last deficiency_review_reminder_datetime to ${
             formatReminderTimestampForLog(updatedAt) || 'null'
-          } (interval=${intervalDays}d)`
+          }`
         );
         continue;
       }
@@ -193,18 +192,19 @@ async function runDeficiencyReviewReminderEmails() {
           'deficiency-review-reminder',
           form.form_id,
           form.deficiency_submission_id || '',
+          form.event_due_date || '',
+          form.event_reminder_time || 'initial',
+        ].join(':'),
+        legacyKey: [
+          'deficiency-review-reminder',
+          form.form_id,
+          form.deficiency_submission_id || '',
           form.deficiency_review_due_date || '',
           form.deficiency_review_reminder_datetime || 'initial',
         ].join(':'),
+        onDelivered: (tx) => updateDeficiencyReviewReminderDatetime(tx, form.form_id),
       });
-      if (sent) {
-        const updatedAt = await updateDeficiencyReviewReminderDatetime(client, form.form_id);
-        devLog(
-          `[deficiency_review_reminder_emails] Sent reminder to ${to} for form_id=${form.form_id}, last deficiency_review_reminder_datetime=${
-            formatReminderTimestampForLog(updatedAt) || 'null'
-          } (interval=${intervalDays}d)`
-        );
-      }
+      if (sent) devLog(`[deficiency_review_reminder_emails] Recorded reminder to ${to} for form_id=${form.form_id}`);
     }
   } catch (err) {
     console.error('[deficiency_review_reminder_emails] Error:', err);
