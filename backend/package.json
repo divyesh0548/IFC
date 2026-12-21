@@ -15,6 +15,7 @@
     "studio": "prisma studio --browser none --port 5555",
     "prisma:studio": "prisma studio --browser none --port 5555",
     "migrate:hash-passwords": "node scripts/hash_existing_passwords.js",
+    "reset:temp-password": "node scripts/reset_temp_password.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "dependencies": {

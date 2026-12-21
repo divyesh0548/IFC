@@ -172,11 +172,14 @@ ${resolvedCompanyName}`,
 }
 
 async function claimLoginEmailSend(client, userId) {
+  // A manual reset can cancel a welcome email after the worker loads it.
   const result = await client.query(
     `
       UPDATE ifc_users
       SET login_email_sent = TRUE
       WHERE id = $1
+        AND temp_login IS TRUE
+        AND NULLIF(TRIM(temp_password_encrypted), '') IS NOT NULL
         AND COALESCE(login_email_sent, FALSE) = FALSE
       RETURNING id
     `,
