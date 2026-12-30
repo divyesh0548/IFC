@@ -168,6 +168,10 @@ def build_user_prompt(payload: dict[str, Any]) -> str:
         "Review this single control against the listed design checks.\n"
         "Rules:\n"
         "- Evaluate ONLY the checks in payload.checks.\n"
+        f"- Return exactly {len(payload['checks'])} results, one per check_id in this order: "
+        f"{json.dumps([check['id'] for check in payload['checks']])}.\n"
+        "- Copy each ID exactly. Before responding, verify no ID is missing or duplicated. "
+        "A No or non-key classification is a valid value and must still be evaluated.\n"
         "- For each check, follow that check's `prompt` instructions carefully.\n"
         "- Use ONLY payload.fields as evidence.\n"
         "- For EVERY check return adequacy, design_gap, suggested_improvement, "
@@ -222,6 +226,33 @@ def _empty_detail_fields() -> dict[str, Any]:
         "recommendation": "",
         "evidence": [],
     }
+
+
+def collect_check_answers(raw: Any, expected: set[str]) -> dict[str, dict[str, Any]]:
+    """Match only requested IDs with recognizable verdicts, including legacy alignment."""
+    items = raw
+    if isinstance(raw, dict):
+        items = raw.get("results") or raw.get("checks")
+        if not items and ("check_id" in raw or "id" in raw):
+            items = [raw]
+    if isinstance(items, dict):
+        items = [dict(value, check_id=key) for key, value in items.items() if isinstance(value, dict)]
+    answers = {}
+    if not isinstance(items, list):
+        return answers
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        check_id = str(item.get("check_id") or item.get("id") or "").strip()
+        if check_id not in expected or check_id in answers:
+            continue
+        status = str(item.get("status") or "").strip().lower()
+        alignment = _normalize_alignment(item.get("alignment") or item.get("alignment_level"))
+        if (status in {"ok", "flagged", "insufficient_data"}
+                or _normalize_adequacy(item.get("adequacy"))
+                or alignment.lower() in _ALIGNMENT_TO_ADEQUACY):
+            answers[check_id] = item
+    return answers
 
 
 def normalize_ai_results(

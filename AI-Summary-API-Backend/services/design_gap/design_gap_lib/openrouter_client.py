@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import requests
 
 from .config import Settings
-from .prompts import SYSTEM_PROMPT, build_user_prompt, normalize_ai_results
+from .prompts import SYSTEM_PROMPT, build_user_prompt, collect_check_answers, normalize_ai_results
 
 
 class OpenRouterError(RuntimeError):
-    pass
+    def __init__(self, message: str, usage: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.usage = usage
 
 
 def review_control(
@@ -19,7 +22,7 @@ def review_control(
     eligible_checks: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
     """
-    One OpenRouter chat completion for a single control.
+    Review one control, retrying only checks without a usable verdict.
     Returns (normalized_results, usage_meta, raw_ai_json).
     """
     if not eligible_checks:
@@ -39,54 +42,85 @@ def review_control(
     if settings.app_title:
         headers["X-Title"] = settings.app_title
 
-    body = {
-        "model": settings.model,
-        "temperature": settings.temperature,
-        "max_tokens": settings.max_tokens,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_user_prompt(payload)},
-        ],
-    }
+    # Leave headroom for the Node client's 180-second request timeout.
+    deadline = time.monotonic() + 165
+    answers: dict[str, dict[str, Any]] = {}
+    pending = {check["id"] for check in eligible_checks}
+    totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    chars = 0
+    model = settings.model
+    attempts = 0
+    raw_ai: dict[str, Any] = {}
+    last_error = "Model returned no usable response."
+    max_tokens = settings.max_tokens
 
-    resp = requests.post(url, headers=headers, json=body, timeout=180)
-    if resp.status_code >= 400:
-        raise OpenRouterError(
-            f"OpenRouter HTTP {resp.status_code}: {resp.text[:800]}"
-        )
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if not pending or remaining < 5:
+            break
+        checks = [check for check in payload["checks"] if check["id"] in pending]
+        prompt = build_user_prompt({**payload, "checks": checks})
+        body = {
+            "model": settings.model,
+            "temperature": settings.temperature if attempt == 0 else 0,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+        }
+        attempts += 1
+        try:
+            resp = requests.post(url, headers=headers, json=body, timeout=remaining)
+            if resp.status_code >= 400:
+                last_error = f"OpenRouter HTTP {resp.status_code}"
+                if resp.status_code not in {408, 500, 502, 503, 504}:
+                    break
+                if attempt < 2:
+                    time.sleep(2 ** attempt)
+                continue
+            data = resp.json()
+            usage = data.get("usage") or {}
+            for key in totals:
+                totals[key] += int(usage.get(key) or 0)
+            model = data.get("model") or model
+            choice = data["choices"][0]
+            content = choice["message"]["content"]
+            if not isinstance(content, str):
+                raise OpenRouterError("Missing model content")
+            chars += len(content)
+            if choice.get("finish_reason") == "length":
+                max_tokens = max(max_tokens, min(7000, max_tokens * 2))
+            parsed = _parse_json_content(content)
+        except (requests.RequestException, OpenRouterError, ValueError, TypeError,
+                KeyError, IndexError, AttributeError) as exc:
+            last_error = f"Could not read OpenRouter response ({type(exc).__name__})"
+            continue
 
-    data = resp.json()
-    try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise OpenRouterError(f"Unexpected OpenRouter response: {data!r}") from exc
+        recovered = collect_check_answers(parsed, pending)
+        answers.update(recovered)
+        pending.difference_update(recovered)
+        # A partial response's summary cannot describe the combined verdict.
+        if not pending and len(recovered) == len(eligible_checks) and isinstance(parsed, dict):
+            raw_ai = dict(parsed)
+        if not pending:
+            break
 
-    parsed = _parse_json_content(content)
-    results, control_design_status, summary = normalize_ai_results(
-        parsed, eligible_checks
-    )
-
-    # Ensure stored AI JSON always includes the overall status fields
-    raw_ai: dict[str, Any]
-    if isinstance(parsed, dict):
-        raw_ai = dict(parsed)
-    else:
-        raw_ai = {"results": parsed}
-    raw_ai["control_design_status"] = control_design_status
-    raw_ai["summary"] = summary
-
-    usage = data.get("usage") or {}
     meta = {
         "skipped": False,
-        "model": data.get("model") or settings.model,
-        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-        "completion_tokens": int(usage.get("completion_tokens") or 0),
-        "total_tokens": int(usage.get("total_tokens") or 0),
-        "raw_content_chars": len(content or ""),
-        "control_design_status": control_design_status,
-        "summary": summary,
+        "model": model,
+        **totals,
+        "attempts": attempts,
+        "raw_content_chars": chars,
     }
+    if not answers:
+        raise OpenRouterError(last_error, usage=meta)
+
+    raw_ai["results"] = [answers[c["id"]] for c in eligible_checks if c["id"] in answers]
+    results, control_design_status, summary = normalize_ai_results(raw_ai, eligible_checks)
+    raw_ai.update(control_design_status=control_design_status, summary=summary)
+    meta.update(control_design_status=control_design_status, summary=summary)
     return results, meta, raw_ai
 
 

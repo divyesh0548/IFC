@@ -154,6 +154,8 @@ def analyze_control(
             control_design_status = usage.get("control_design_status")
             summary = usage.get("summary")
         except OpenRouterError as exc:
+            if exc.usage:
+                usage = exc.usage
             ai_results = [
                 {
                     "check_id": c["id"],
