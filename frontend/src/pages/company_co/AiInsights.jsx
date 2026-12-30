@@ -1383,9 +1383,9 @@ function AiInsights() {
           <Button
             variant="outlined"
             disabled={!reportData}
-            onClick={() => {
+            onClick={async () => {
               try {
-                downloadDesignGapReportPdf(reportData)
+                await downloadDesignGapReportPdf(reportData)
                 toast.success('PDF downloaded')
               } catch (error) {
                 toast.error(error.message || 'Failed to export PDF')

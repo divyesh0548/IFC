@@ -18,6 +18,12 @@ function createExportClient() {
           }],
         };
       }
+      if (sql.includes('SELECT DISTINCT cf.template_id')) {
+        return { rows: [{ template_id: 7, template_name: 'Default' }] };
+      }
+      if (sql.includes('FROM sample_docs') || sql.includes('FROM racm_docs')) {
+        return { rows: [] };
+      }
       if (sql.includes('FROM control_forms cf')) {
         return {
           rows: [
@@ -70,6 +76,9 @@ test('RACM export defaults to approved cycles and includes custom field values',
     { 14: 'Value 1' },
     {},
   ]);
+  assert.deepEqual(result.templateInfo.templates, ['Default']);
+  assert.deepEqual(result.records[0].sample_document_links, []);
+  assert.deepEqual(result.records[0].user_document_links, []);
   assert.equal(result.customFields[0].field_key, 'custom_note');
   assert.equal(result.records[0].unit_name, 'North Unit');
   assert.equal('unit_id' in result.records[0], false);

@@ -35,10 +35,6 @@ import AddIcon from '@mui/icons-material/Add'
 import { toast } from 'react-hot-toast'
 import dayjs from 'dayjs'
 import {
-  listRacmExcelSheetNames,
-  parseRacmExcelFromArrayBuffer,
-} from '../../utils/racmExcelParse'
-import {
   findDetectedControlFrequencyHeader,
   getControlFrequencyValidationDetails,
 } from '../../utils/controlFrequencyValidation'
@@ -291,6 +287,7 @@ function Controls_Creation() {
 
     try {
       const buffer = await selectedFile.arrayBuffer()
+      const { listRacmExcelSheetNames } = await import('../../utils/racmExcelParse')
       const names = listRacmExcelSheetNames(buffer)
       setSheetNames(names)
       setSelectedSheet(names.length === 1 ? names[0] : '')
@@ -555,6 +552,7 @@ function Controls_Creation() {
     let rows
     try {
       const buffer = await file.arrayBuffer()
+      const { parseRacmExcelFromArrayBuffer } = await import('../../utils/racmExcelParse')
       rows = parseRacmExcelFromArrayBuffer(buffer, {
         sheetName: selectedSheetName,
         headerRowNumber: manualHeaderRowNumber,

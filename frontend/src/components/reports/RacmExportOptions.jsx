@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import * as XLSX from 'xlsx-js-style'
 import {
   Alert,
   Box,
@@ -223,7 +222,7 @@ function getSafeSheetName(value) {
     .slice(0, 31) || 'Business Process'
 }
 
-function styleWorksheet(worksheet, columns, rowCount) {
+function styleWorksheet(XLSX, worksheet, columns, rowCount) {
   const groupBorder = (color) => ({
     top: { style: 'thin', color: { rgb: color } },
     bottom: { style: 'thin', color: { rgb: color } },
@@ -402,8 +401,10 @@ export default function RacmExportOptions({ endpoint, unitsEndpoint = `${endpoin
       const includeUnitColumn = selectedUnits.length > 1
       const exportColumns = buildExportColumns(columns, customFields, maxSampleDocs, maxUserDocs, includeUnitColumn)
       const worksheetData = buildWorksheetData(records, exportColumns, selectedUnits, businessProcess, financialYear)
+      const excelModule = await import('xlsx-js-style')
+      const XLSX = excelModule.default ?? excelModule
       const worksheet = XLSX.utils.aoa_to_sheet(worksheetData.rows)
-      styleWorksheet(worksheet, exportColumns, worksheetData.rows.length)
+      styleWorksheet(XLSX, worksheet, exportColumns, worksheetData.rows.length)
       for (let rowIndex = 0; rowIndex < records.length; rowIndex += 1) {
         for (let columnIndex = 0; columnIndex < exportColumns.length; columnIndex += 1) {
           const column = exportColumns[columnIndex]

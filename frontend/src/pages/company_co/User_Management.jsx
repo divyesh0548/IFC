@@ -47,7 +47,7 @@ import PersonRoundedIcon from '@mui/icons-material/PersonRounded'
 import WorkOutlineRoundedIcon from '@mui/icons-material/WorkOutlineRounded'
 import ApartmentRoundedIcon from '@mui/icons-material/ApartmentRounded'
 import LocalPhoneOutlinedIcon from '@mui/icons-material/LocalPhoneOutlined'
-import * as XLSX from 'xlsx'
+import { loadExcelForDownload } from '../../utils/loadExcelForDownload'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
@@ -791,6 +791,7 @@ function UserManagement() {
 
     try {
       const arrayBuffer = await file.arrayBuffer()
+      const XLSX = await import('xlsx')
       const workbook = XLSX.read(arrayBuffer, { type: 'array' })
       const firstSheetName = workbook.SheetNames[0]
       if (!firstSheetName) {
@@ -882,7 +883,9 @@ function UserManagement() {
     }
   }
 
-  const handleDownloadBulkTemplate = () => {
+  const handleDownloadBulkTemplate = async () => {
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.aoa_to_sheet([bulkUploadRequiredHeaders])
     const workbook = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Bulk Users Template')
@@ -1042,7 +1045,7 @@ function UserManagement() {
     await executeBulkUploadUsers()
   }
 
-  const handleExportUsers = () => {
+  const handleExportUsers = async () => {
     if (filteredUsers.length === 0) {
       toast.error('No users available for export with current filters')
       return
@@ -1060,6 +1063,8 @@ function UserManagement() {
       Mobile: user.mobile || '-',
     }))
 
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.json_to_sheet(exportRows, {
       header: ['Employee Name', 'Email ID', 'Role', 'Unit', 'Department', 'Designation', 'Mobile'],
     })

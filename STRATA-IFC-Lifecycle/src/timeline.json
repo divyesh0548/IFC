@@ -1,0 +1,256 @@
+{
+  "fps": 30,
+  "durationInFrames": 8275,
+  "hasAudio": true,
+  "voice": "am_michael",
+  "speed": 1.1,
+  "maxSeconds": 300,
+  "scenes": [
+    {
+      "startFrame": 0,
+      "durationInFrames": 959,
+      "cues": [
+        {
+          "text": "Every organization faces financial and operational risks.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 141
+        },
+        {
+          "text": "An incorrect payment, an unauthorized transaction, or an inaccurate financial record can have significant consequences.",
+          "beat": 0,
+          "startFrame": 146,
+          "endFrame": 400
+        },
+        {
+          "text": "To manage these risks, organizations establish Internal Financial Controls, commonly known as IFC.",
+          "beat": 1,
+          "startFrame": 408,
+          "endFrame": 638
+        },
+        {
+          "text": "But how do organizations ensure that these controls are actually working?",
+          "beat": 2,
+          "startFrame": 646,
+          "endFrame": 792
+        },
+        {
+          "text": "Let's understand how the entire IFC cycle works through STRATA.",
+          "beat": 3,
+          "startFrame": 800,
+          "endFrame": 942
+        }
+      ]
+    },
+    {
+      "startFrame": 959,
+      "durationInFrames": 771,
+      "cues": [
+        {
+          "text": "The process begins with the Site Administrator registering a company and appointing its Company Administrator.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 224
+        },
+        {
+          "text": "The Company Administrator then establishes the organizational structure by defining different units, business processes and assigning Coordinators and Approvers.",
+          "beat": 1,
+          "startFrame": 232,
+          "endFrame": 567
+        },
+        {
+          "text": "Each stakeholder has a clearly defined responsibility throughout the IFC cycle.",
+          "beat": 2,
+          "startFrame": 575,
+          "endFrame": 754
+        }
+      ]
+    },
+    {
+      "startFrame": 1730,
+      "durationInFrames": 1214,
+      "cues": [
+        {
+          "text": "The Company Coordinator brings together the organization's risks and corresponding controls through a Risk and Control Matrix, commonly known as RACM.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 321
+        },
+        {
+          "text": "For example, consider the risk of a supplier being paid twice for the same invoice.",
+          "beat": 1,
+          "startFrame": 329,
+          "endFrame": 498
+        },
+        {
+          "text": "To prevent this, the organization may establish a control requiring every invoice to be verified against the purchase order and previous payment records before processing payment.",
+          "beat": 2,
+          "startFrame": 506,
+          "endFrame": 860
+        },
+        {
+          "text": "Similarly, multiple risks and controls are identified across business processes such as procurement, sales, inventory, payroll and financial reporting.",
+          "beat": 3,
+          "startFrame": 868,
+          "endFrame": 1197
+        }
+      ]
+    },
+    {
+      "startFrame": 2944,
+      "durationInFrames": 738,
+      "cues": [
+        {
+          "text": "Once the controls are defined, the Coordinator assigns each control to a responsible Process Owner and identifies the appropriate Approver.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 291
+        },
+        {
+          "text": "Submission deadlines are established, and the controls are activated.",
+          "beat": 1,
+          "startFrame": 299,
+          "endFrame": 446
+        },
+        {
+          "text": "Process Owners are automatically notified about their responsibilities, with periodic reminders helping them meet their deadlines.",
+          "beat": 2,
+          "startFrame": 454,
+          "endFrame": 721
+        }
+      ]
+    },
+    {
+      "startFrame": 3682,
+      "durationInFrames": 768,
+      "cues": [
+        {
+          "text": "The Process Owner is responsible for demonstrating that the assigned control has been performed.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 195
+        },
+        {
+          "text": "In our supplier payment example, the Process Owner may provide verified invoices, purchase orders, payment records and approval documents as supporting evidence.",
+          "beat": 1,
+          "startFrame": 203,
+          "endFrame": 536
+        },
+        {
+          "text": "The Process Owner submits these documents along with relevant explanations for independent review.",
+          "beat": 2,
+          "startFrame": 544,
+          "endFrame": 751
+        }
+      ]
+    },
+    {
+      "startFrame": 4450,
+      "durationInFrames": 1002,
+      "cues": [
+        {
+          "text": "The Approver examines the submitted evidence and determines whether the control is functioning as intended.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 218
+        },
+        {
+          "text": "If the evidence is insufficient or requires clarification, the submission can be returned to the Process Owner for correction and resubmission.",
+          "beat": 1,
+          "startFrame": 226,
+          "endFrame": 513
+        },
+        {
+          "text": "If the control is functioning satisfactorily, it is marked as effective.",
+          "beat": 2,
+          "startFrame": 521,
+          "endFrame": 677
+        },
+        {
+          "text": "However, if a control fails to adequately address the identified risk, it is marked as ineffective, initiating the deficiency management process.",
+          "beat": 3,
+          "startFrame": 685,
+          "endFrame": 985
+        }
+      ]
+    },
+    {
+      "startFrame": 5452,
+      "durationInFrames": 980,
+      "cues": [
+        {
+          "text": "For ineffective controls, the Process Owner provides a mitigation plan or identifies compensating controls to address the associated risk.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 308
+        },
+        {
+          "text": "For example, if duplicate invoice verification was not performed, the organization may introduce an automated duplicate invoice check or an additional level of payment approval.",
+          "beat": 1,
+          "startFrame": 316,
+          "endFrame": 670
+        },
+        {
+          "text": "The proposed response is then reviewed by the Approver, ensuring that identified deficiencies are appropriately addressed and documented.",
+          "beat": 2,
+          "startFrame": 678,
+          "endFrame": 963
+        }
+      ]
+    },
+    {
+      "startFrame": 6432,
+      "durationInFrames": 708,
+      "cues": [
+        {
+          "text": "Throughout the IFC cycle, Coordinators and Company Administrators monitor overall progress, pending submissions, overdue activities and identified deficiencies.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 363
+        },
+        {
+          "text": "Auditors can independently examine control assessments, supporting evidence and review outcomes, ensuring transparency and accountability throughout the process.",
+          "beat": 1,
+          "startFrame": 371,
+          "endFrame": 691
+        }
+      ]
+    },
+    {
+      "startFrame": 7140,
+      "durationInFrames": 1135,
+      "cues": [
+        {
+          "text": "At the end of the assessment cycle, consolidated IFC reports provide management with an overview of control effectiveness, identified weaknesses and outstanding corrective actions.",
+          "beat": 0,
+          "startFrame": 6,
+          "endFrame": 388
+        },
+        {
+          "text": "These findings help the organization strengthen its internal controls and prepare for subsequent assessment cycles.",
+          "beat": 1,
+          "startFrame": 396,
+          "endFrame": 628
+        },
+        {
+          "text": "Because Internal Financial Controls are a continuous process of identifying risks, evaluating controls and improving financial governance.",
+          "beat": 2,
+          "startFrame": 636,
+          "endFrame": 938
+        },
+        {
+          "text": "STRATA — Simplifying Controls.",
+          "beat": 3,
+          "startFrame": 946,
+          "endFrame": 1027
+        },
+        {
+          "text": "Strengthening Governance.",
+          "beat": 3,
+          "startFrame": 1032,
+          "endFrame": 1094
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,3 @@
-import { jsPDF } from 'jspdf'
-
 function safeText(value) {
   return String(value ?? '')
     .replace(/\s+/g, ' ')
@@ -148,7 +146,8 @@ const COLORS = {
 /**
  * Build and download a Design Gap report PDF from API report payload.
  */
-export function downloadDesignGapReportPdf(reportData) {
+export async function downloadDesignGapReportPdf(reportData) {
+  const { jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const pageWidth = doc.internal.pageSize.getWidth()
   const pageHeight = doc.internal.pageSize.getHeight()

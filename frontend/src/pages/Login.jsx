@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import BrandLogo from '../components/BrandLogo'
-import { useNavigate } from 'react-router-dom'
+import { afterLogin, authPath } from '../utils/authRedirect'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { alpha, useTheme } from '@mui/material/styles'
 import Button from '@mui/material/Button'
 import Box from '@mui/material/Box'
@@ -20,7 +21,6 @@ import {
   STORAGE_KEYS,
   clearCachedUserProfile,
   clearStoredUserDisplayName,
-  writeCachedUserProfile,
   writeStoredUserDisplayName,
 } from '../storageKeys'
 import { useThemeMode } from '../contexts/ThemeContext'
@@ -28,23 +28,11 @@ import { useAuth } from '../contexts/AuthContext'
 import { useSyncGlobalLoading } from '../contexts/GlobalLoadingContext'
 import { apiUrl } from '../config/api'
 
-async function cacheCompanyContext() {
+function cacheCompanyContext(user) {
   try {
-    const profileResponse = await fetch(apiUrl('/api/auth/profile'), {
-      method: 'GET',
-      credentials: 'include',
-    })
-
-    const profileData = await profileResponse.json()
-    if (!profileResponse.ok || !profileData?.success) {
-      return
-    }
-
-    writeCachedUserProfile(profileData.profile)
-    writeStoredUserDisplayName(profileData.profile)
-
-    const companyIdentifier = String(profileData?.profile?.company_identifier || '').trim()
-    const companyName = String(profileData?.profile?.company_name || '').trim()
+    writeStoredUserDisplayName(user)
+    const companyIdentifier = String(user?.company_identifier || '').trim()
+    const companyName = String(user?.company_name || '').trim()
 
     if (companyIdentifier) {
       localStorage.setItem(STORAGE_KEYS.companyIdentifier, companyIdentifier)
@@ -58,7 +46,7 @@ async function cacheCompanyContext() {
       localStorage.removeItem(STORAGE_KEYS.companyName)
     }
   } catch (error) {
-    console.warn('Failed to prefetch company context:', error)
+    console.warn('Failed to store company context:', error)
   }
 }
 
@@ -66,10 +54,13 @@ function Login() {
   const theme = useTheme()
   const { toggleTheme, mode } = useThemeMode()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const redirect = params.get('redirect')
   const {
     loading: authLoading,
     isAuthenticated,
     role: authRole,
+    user,
     requiresPasswordUpdate,
     setSession,
   } = useAuth()
@@ -89,38 +80,11 @@ function Login() {
     if (authLoading || !isAuthenticated) return
     if (loginRedirectInProgressRef.current) return
 
-    const redirectAuthenticatedUser = async () => {
-      if (requiresPasswordUpdate) {
-        navigate('/update-password', { replace: true })
-        return
-      }
-
-      await cacheCompanyContext()
-
-      const urlParams = new URLSearchParams(window.location.search)
-      const redirectPath = urlParams.get('redirect')
-
-      if (redirectPath) {
-        navigate(decodeURIComponent(redirectPath), { replace: true })
-        return
-      }
-
-      const roleRoutes = {
-        user: '/user/home',
-        company_admin: '/company_admin/home',
-        company_co: '/company-co/home',
-        approver: '/approver/home',
-        siteadmin: '/siteadmin/dashboard',
-        auditor: '/auditor/home',
-      }
-      const defaultRedirectPath = roleRoutes[authRole]
-      if (defaultRedirectPath) {
-        navigate(defaultRedirectPath, { replace: true })
-      }
+    if (user?.company_identifier !== localStorage.getItem(STORAGE_KEYS.companyIdentifier)) {
+      cacheCompanyContext(user)
     }
-
-    redirectAuthenticatedUser()
-  }, [authLoading, authRole, isAuthenticated, navigate, requiresPasswordUpdate])
+    navigate(afterLogin(authRole, redirect, requiresPasswordUpdate), { replace: true })
+  }, [authLoading, user, authRole, isAuthenticated, navigate, redirect, requiresPasswordUpdate])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -151,43 +115,8 @@ function Login() {
         loginRedirectInProgressRef.current = true
         setSession(data.user, data.requiresPasswordUpdate)
 
-        // Prefetch company name once and store in localStorage
-        await cacheCompanyContext()
-
-        // Check if password update is required
-        if (data.requiresPasswordUpdate) {
-          navigate('/update-password')
-          return
-        }
-
-        // Check if there's a redirect parameter in the URL
-        const urlParams = new URLSearchParams(window.location.search)
-        const redirectPath = urlParams.get('redirect')
-        
-        if (redirectPath) {
-          // Redirect to the specified path
-          navigate(decodeURIComponent(redirectPath), { replace: true })
-        } else {
-          // Default role-based redirect
-          const role = data.user.role
-          const roleRoutes = {
-            'user': '/user/home',
-            'company_admin': '/company_admin/home',
-            'company_co': '/company-co/home',
-            'approver': '/approver/home',
-            'siteadmin': '/siteadmin/dashboard',
-            'auditor': '/auditor/home'
-          }
-
-          const defaultRedirectPath = roleRoutes[role]
-          if (defaultRedirectPath) {
-            navigate(defaultRedirectPath, { replace: true })
-          } else {
-            loginRedirectInProgressRef.current = false
-            toast.error('Invalid user role')
-            setError('Invalid user role')
-          }
-        }
+        cacheCompanyContext(data.user)
+        navigate(afterLogin(data.user.role, redirect, data.requiresPasswordUpdate), { replace: true })
       } else {
         const errorMessage = data.message || 'Login failed'
         setError(errorMessage)
@@ -205,9 +134,7 @@ function Login() {
   }
 
   const handleForgotPassword = () => {
-    // Pass email as URL parameter if it exists
-    const emailParam = email ? `?email=${encodeURIComponent(email)}` : ''
-    navigate(`/forgot-password${emailParam}`)
+    navigate(authPath('/forgot-password', redirect, email))
   }
 
   return (

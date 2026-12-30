@@ -8,12 +8,14 @@ import Typography from '@mui/material/Typography'
 import TextField from '@mui/material/TextField'
 import Alert from '@mui/material/Alert'
 import { useSyncGlobalLoading } from '../contexts/GlobalLoadingContext'
+import { authPath } from '../utils/authRedirect'
 import { apiUrl } from '../config/api'
 
 function ForgotPassword() {
   const theme = useTheme()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const loginPath = authPath('/login', searchParams.get('redirect'))
   const [email_id, setEmail_id] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -24,9 +26,15 @@ function ForgotPassword() {
   useEffect(() => {
     const emailFromUrl = searchParams.get('email')
     if (emailFromUrl) {
-      setEmail_id(decodeURIComponent(emailFromUrl))
+      setEmail_id(emailFromUrl)
     }
   }, [searchParams])
+
+  useEffect(() => {
+    if (!success) return
+    const timer = setTimeout(() => navigate(loginPath, { replace: true }), 3000)
+    return () => clearTimeout(timer)
+  }, [success, loginPath, navigate])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -49,10 +57,6 @@ function ForgotPassword() {
 
       if (response.ok && data.success) {
         setSuccess(data.message || 'If the email exists, a temporary password has been sent.')
-        // Optionally redirect to login after a delay
-        setTimeout(() => {
-          navigate('/user/login')
-        }, 3000)
       } else {
         setError(data.message || 'Failed to send temporary password')
       }
@@ -264,7 +268,7 @@ function ForgotPassword() {
             <Box sx={{ textAlign: 'center' }}>
               <Button
                 type="button"
-                onClick={() => navigate('/user/login')}
+                onClick={() => navigate(loginPath, { replace: true })}
                 variant="text"
                 sx={{
                   textTransform: 'none',

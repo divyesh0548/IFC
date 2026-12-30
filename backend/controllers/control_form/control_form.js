@@ -68,6 +68,7 @@ const {
   insertSampleDocument,
   insertUserDocument,
 } = require('../../utils/racm_documents');
+const { attachRacmDetails } = require('../../utils/racm_detail');
 const {
   DOCUMENT_UPLOAD_MAX_FILE_SIZE_BYTES,
   DOCUMENT_UPLOAD_INVALID_SIZE_MESSAGE,
@@ -112,10 +113,12 @@ const { UNIT_RESPONSIBILITY_TYPES } = require('../../utils/unit_responsibilities
 const {
   resolveApproverForRacm,
   getControlFormApproverDetails: resolveControlFormApproverDetails,
+  buildResolvedApproverLateralSubquery,
 } = require('../../utils/approver_assignment_resolver');
 const { devLog } = require('../../utils/logger');
 const {
   VALID_RACM_ASSIGNMENT_EXISTS_SQL,
+  VALID_RACM_PROCESS_OWNER_ASSIGNMENT_EXISTS_SQL,
   RACM_ASSIGNMENT_COMPUTED_SELECT_SQL,
   isCoordinatorAssignedRacm,
   isTruthyFlag,
@@ -261,60 +264,52 @@ const VALID_RACM_APPROVER_ASSIGNMENT_EXISTS_SQL = `
   )
 `;
 
-const CONTROL_FORMS_LIST_FROM = `
-  FROM control_forms cf
-  ${CONTROLS_REMINDER_JOIN_SQL}
+const UNIT_JOIN = `
   LEFT JOIN company_unit_master cum
     ON cum.company_identifier = cf.company_identifier
    AND cum.unit_id = cf.unit_id
+`;
+const OWNER_JOIN = `
   LEFT JOIN ifc_users u
     ON LOWER(TRIM(u.email_id)) = LOWER(TRIM(cf.control_owner))
    AND u.company_identifier = cf.company_identifier
    AND u.role = 'user'
-  LEFT JOIN LATERAL (
-    SELECT aa.approver_email_id, aa.assignment_scope
-    FROM approver_assignments aa
-    WHERE aa.company_identifier = cf.company_identifier
-      AND (
-        (aa.assignment_scope = 'RACM' AND aa.form_id = cf.form_id)
-        OR (
-          aa.assignment_scope = 'BUSINESS_PROCESS'
-          AND aa.unit_id = cf.unit_id
-          AND LOWER(TRIM(COALESCE(aa.business_process, ''))) = LOWER(TRIM(COALESCE(cf.business_process, '')))
-        )
-        OR (aa.assignment_scope = 'UNIT' AND aa.unit_id = cf.unit_id)
-      )
-    ORDER BY
-      CASE aa.assignment_scope
-        WHEN 'RACM' THEN 1
-        WHEN 'BUSINESS_PROCESS' THEN 2
-        WHEN 'UNIT' THEN 3
-        ELSE 4
-      END,
-      aa.created_at DESC,
-      aa.id DESC
-    LIMIT 1
-  ) approver_map ON TRUE
-  LEFT JOIN LATERAL (
-    SELECT aa.approver_email_id
-    FROM approver_assignments aa
-    WHERE aa.company_identifier = cf.company_identifier
-      AND aa.assignment_scope = 'RACM'
-      AND aa.form_id = cf.form_id
-    ORDER BY aa.created_at DESC, aa.id DESC
-    LIMIT 1
-  ) racm_specific_approver_map ON TRUE
+`;
+const APPROVER_JOIN = `
+  LEFT JOIN LATERAL (${buildResolvedApproverLateralSubquery('cf')}) approver_map ON TRUE
+`;
+// The resolver ranks a RACM-specific assignment above every other scope.
+const SPECIFIC_APPROVER_SELECT = `CASE WHEN approver_map.assignment_scope = 'RACM'
+  THEN NULLIF(TRIM(approver_map.approver_email_id), '') END AS racm_specific_approver_email_id`;
+const APPROVER_DETAILS_JOIN = `
   LEFT JOIN ifc_users approver_user
     ON LOWER(TRIM(approver_user.email_id)) = LOWER(TRIM(COALESCE(approver_map.approver_email_id, '')))
    AND approver_user.company_identifier = cf.company_identifier
    AND approver_user.role = 'approver'
+`;
+const DECLARATION_JOIN = `
   LEFT JOIN process_owner_declaration pod
     ON pod.form_id = cf.form_id
    AND COALESCE(pod.no_furthure_submission, FALSE) = TRUE
-  LEFT JOIN user_unit_memberships owner_membership
-    ON owner_membership.company_identifier = cf.company_identifier
-   AND owner_membership.unit_id = cf.unit_id
-   AND LOWER(TRIM(owner_membership.user_email_id)) = LOWER(TRIM(u.email_id))
+`;
+
+// Only joins referenced by the access rules and filters belong in aggregate queries.
+function controlFormsFilterFrom(req, includeDeclaration = false) {
+  const forApprover = String(req.user?.role || '').trim().toLowerCase() === 'approver';
+  return ` FROM control_forms cf
+    ${forApprover ? APPROVER_JOIN : ''}
+    ${includeDeclaration || req.query.deficiency_action_status !== undefined ? DECLARATION_JOIN : ''}
+  `;
+}
+
+const CONTROL_FORMS_LIST_FROM = `
+  FROM control_forms cf
+  ${CONTROLS_REMINDER_JOIN_SQL}
+  ${UNIT_JOIN}
+  ${OWNER_JOIN}
+  ${APPROVER_JOIN}
+  ${APPROVER_DETAILS_JOIN}
+  ${DECLARATION_JOIN}
 `;
 
 const CONTROL_FORMS_LIST_SELECT = `
@@ -333,12 +328,12 @@ const CONTROL_FORMS_LIST_SELECT = `
     NULLIF(TRIM(approver_user.emp_name), '') AS approver_name,
     NULLIF(TRIM(approver_user.emp_name), '') AS approver_display_name,
     NULLIF(TRIM(approver_map.assignment_scope), '') AS approver_assignment_scope,
-    NULLIF(TRIM(racm_specific_approver_map.approver_email_id), '') AS racm_specific_approver_email_id,
+    ${SPECIFIC_APPROVER_SELECT},
     ${RACM_ASSIGNMENT_COMPUTED_SELECT_SQL}
 `;
 
 function appendControlFormsListFilters(req, options, queryParts) {
-  const { assignmentEligibleOnly = false, excludeConclusionFilter = false } = options;
+  const { assignmentEligibleOnly = false } = options;
   const {
     assignment,
     company_identifier,
@@ -380,17 +375,17 @@ function appendControlFormsListFilters(req, options, queryParts) {
           FROM coordinator_unit_assignments coordinator_units
           WHERE coordinator_units.company_identifier = cf.company_identifier
             AND coordinator_units.unit_id = cf.unit_id
-            AND LOWER(TRIM(coordinator_units.coordinator_email_id)) = LOWER(TRIM($${paramIndex}))
+            AND LOWER(TRIM(coordinator_units.coordinator_email_id)) = LOWER($${paramIndex})
         )
       `;
-      queryParams.push(req.user.email_id);
+      queryParams.push(req.user.email_id?.trim());
       paramIndex += 1;
     } else if (userRole === 'user') {
-      whereClause += ` AND LOWER(TRIM(COALESCE(cf.control_owner, ''))) = LOWER(TRIM($${paramIndex}))`;
+      whereClause += ` AND LOWER(TRIM(cf.control_owner)) = LOWER($${paramIndex})`;
       queryParams.push(String(req.user.email_id || '').trim());
       paramIndex += 1;
     } else if (userRole === 'approver') {
-      whereClause += ` AND LOWER(TRIM(COALESCE(approver_map.approver_email_id, ''))) = LOWER(TRIM($${paramIndex}))`;
+      whereClause += ` AND LOWER(TRIM(approver_map.approver_email_id)) = LOWER($${paramIndex})`;
       queryParams.push(String(req.user.email_id || '').trim());
       paramIndex += 1;
     }
@@ -405,13 +400,13 @@ function appendControlFormsListFilters(req, options, queryParts) {
   }
 
   if (control_owner) {
-    whereClause += ` AND LOWER(TRIM(cf.control_owner)) = LOWER(TRIM($${paramIndex}))`;
+    whereClause += ` AND LOWER(TRIM(cf.control_owner)) = LOWER($${paramIndex})`;
     queryParams.push(control_owner.trim());
     paramIndex += 1;
   }
 
   if (control_number) {
-    whereClause += ` AND LOWER(TRIM(COALESCE(cf.control_number, ''))) = $${paramIndex}`;
+    whereClause += ` AND LOWER(TRIM(cf.control_number)) = $${paramIndex}`;
     queryParams.push(String(control_number).trim().toLowerCase());
     paramIndex += 1;
   }
@@ -427,7 +422,7 @@ function appendControlFormsListFilters(req, options, queryParts) {
     if (activeFilter === true) {
       whereClause += ' AND cf.active = TRUE';
     } else if (activeFilter === false) {
-      whereClause += ' AND COALESCE(cf.active, FALSE) = FALSE';
+      whereClause += ' AND cf.active IS NOT TRUE';
     }
   }
 
@@ -436,9 +431,7 @@ function appendControlFormsListFilters(req, options, queryParts) {
     if (normalizedStatus === 'pending') {
       whereClause += ` AND (
         cf.status IS NULL
-        OR TRIM(cf.status) = ''
-        OR LOWER(TRIM(cf.status)) = 'null'
-        OR LOWER(TRIM(cf.status)) = 'pending'
+        OR LOWER(TRIM(cf.status)) IN ('', 'null', 'pending')
       )`;
     } else if (normalizedStatus === 'sent for approval') {
       whereClause += ` AND cf.status = $${paramIndex}`;
@@ -473,35 +466,21 @@ function appendControlFormsListFilters(req, options, queryParts) {
     paramIndex += 1;
   }
 
-  if (conclusion && !excludeConclusionFilter) {
-    const normalizedConclusion = String(conclusion).trim();
-    if (normalizedConclusion.toLowerCase() === 'none') {
-      whereClause += ` AND (
-        cf.control_design_conclusion IS NULL
-        OR TRIM(cf.control_design_conclusion) = ''
-      )`;
-    } else {
-      whereClause += ` AND LOWER(TRIM(cf.control_design_conclusion)) = LOWER(TRIM($${paramIndex}))`;
-      queryParams.push(normalizedConclusion);
-      paramIndex += 1;
-    }
-  }
-
   if (pending_changes !== undefined) {
     const pendingChangesFilter = parseActiveFilter(pending_changes);
     if (pendingChangesFilter === true) {
-      whereClause += ' AND COALESCE(cf.pending_changes, FALSE) = TRUE';
+      whereClause += ' AND cf.pending_changes IS TRUE';
     } else if (pendingChangesFilter === false) {
-      whereClause += ' AND COALESCE(cf.pending_changes, FALSE) = FALSE';
+      whereClause += ' AND cf.pending_changes IS NOT TRUE';
     }
   }
 
   if (deficiency_action_status !== undefined) {
     const deficiencyActionFilter = parseActiveFilter(deficiency_action_status);
     if (deficiencyActionFilter === true) {
-      whereClause += ' AND COALESCE(cf.deficiency_action_status, FALSE) = TRUE AND pod.form_id IS NULL';
+      whereClause += ' AND cf.deficiency_action_status IS TRUE AND pod.form_id IS NULL';
     } else if (deficiencyActionFilter === false) {
-      whereClause += ' AND (COALESCE(cf.deficiency_action_status, FALSE) = FALSE OR pod.form_id IS NOT NULL)';
+      whereClause += ' AND (cf.deficiency_action_status IS NOT TRUE OR pod.form_id IS NOT NULL)';
     }
   }
 
@@ -526,11 +505,24 @@ function appendControlFormsListFilters(req, options, queryParts) {
   if (assignmentEligibleOnly) {
     whereClause += `
       AND cf.due_date IS NOT NULL
-      AND NULLIF(TRIM(COALESCE(cf.reminder_frequency, '')), '') IS NOT NULL
+      AND TRIM(cf.reminder_frequency) <> ''
     `;
   }
 
-  return { whereClause, queryParams, paramIndex };
+  // The conclusion menu retains the other choices when a conclusion is selected.
+  const whereWithoutConclusion = whereClause;
+  let conclusionPredicate = 'TRUE';
+  if (conclusion) {
+    const label = String(conclusion).trim();
+    if (label.toLowerCase() === 'none') {
+      conclusionPredicate = "NULLIF(TRIM(cf.control_design_conclusion), '') IS NULL";
+    } else {
+      conclusionPredicate = `LOWER(TRIM(cf.control_design_conclusion)) = LOWER($${paramIndex})`;
+      queryParams.push(label);
+    }
+    whereClause += ` AND ${conclusionPredicate}`;
+  }
+  return { whereClause, whereWithoutConclusion, conclusionPredicate, queryParams };
 }
 
 function buildControlFormsListQueryParts(req, options = {}) {
@@ -542,20 +534,82 @@ function buildControlFormsListQueryParts(req, options = {}) {
   return appendControlFormsListFilters(req, options, queryParts);
 }
 
-async function getControlFormsForList(req, options = {}) {
-  const { whereClause, queryParams } = buildControlFormsListQueryParts(req, options);
-  const {
-    whereClause: conclusionOptionsWhereClause,
-    queryParams: conclusionOptionsQueryParams,
-  } = buildControlFormsListQueryParts(req, { ...options, excludeConclusionFilter: true });
-  const orderByClause = ' ORDER BY COALESCE(cf.updated_at, cf.created_at) DESC, cf.created_at DESC';
-  const shouldPaginate = req.query.page !== undefined || req.query.page_size !== undefined;
+// Table callers need a sample-presence flag, never the document URLs or upload history.
+async function loadTableRows(req, options, whereClause, params, orderAndLimit) {
+  const assignment = options.assignmentEligibleOnly;
+  const columns = `cf.id, cf.form_id, cf.company_identifier, cf.unit_id,
+    cf.control_number, cf.business_process, cf.sub_process, cf.financial_year,
+    cf.standard_control_description, cf.control_owner, cf.status, cf.active,
+    cf.control_design_conclusion, cf.pending_changes, cf.deficiency_response_status,
+    cf.assigned_to_coordinator, cf.coordinator_assigned_by, cf.due_date, cf.reminder_frequency,
+    cf.updated_at, cf.created_at`;
+  // Limit to the requested page before resolving display names and assignment state.
+  const result = await pool.query(`
+    SELECT ${columns},
+      NULLIF(TRIM(cum.unit_name), '') AS unit_name,
+      ${assignment ? `
+        NULLIF(TRIM(u.emp_name), '') AS control_owner_name,
+        NULLIF(TRIM(approver_map.approver_email_id), '') AS approver_email_id,
+        NULLIF(TRIM(approver_user.emp_name), '') AS approver_name,
+        ${SPECIFIC_APPROVER_SELECT},
+        (pod.form_id IS NOT NULL) AS no_further_submission_declared,
+        (${VALID_RACM_PROCESS_OWNER_ASSIGNMENT_EXISTS_SQL}) AS has_valid_process_owner_assignment
+      ` : `(${VALID_RACM_ASSIGNMENT_EXISTS_SQL}) AS is_racm_assigned`}
+    FROM (
+      SELECT ${columns}
+      ${controlFormsFilterFrom(req)}${whereClause}${orderAndLimit}
+    ) cf
+    ${UNIT_JOIN}
+    ${assignment ? OWNER_JOIN + APPROVER_JOIN + APPROVER_DETAILS_JOIN + DECLARATION_JOIN : ''}
+    ${LIST_ORDER}
+  `, params);
+  if (!result.rows.length) return result;
 
-  if (!shouldPaginate) {
-    const query = `${CONTROL_FORMS_LIST_SELECT}${CONTROL_FORMS_LIST_FROM}${whereClause}${orderByClause}`;
-    const result = await pool.query(query, queryParams);
-    await attachControlFormDocuments(pool, result.rows);
+  const samples = await pool.query(`
+    SELECT DISTINCT form_id FROM sample_docs
+    WHERE form_id = ANY($1::text[]) AND TRIM(sample_doc) <> ''
+  `, [result.rows.map(row => row.form_id)]);
+  const withSamples = new Set(samples.rows.map(row => row.form_id));
+  for (const row of result.rows) {
+    row.has_sample_doc = withSamples.has(row.form_id);
+    if (assignment) row.is_racm_assigned = Boolean(row.assigned_to_coordinator || row.has_valid_process_owner_assignment);
+  }
+  return result;
+}
+
+const LIST_ORDER = ' ORDER BY COALESCE(cf.updated_at, cf.created_at) DESC, cf.created_at DESC, cf.id DESC';
+
+async function getControlFormsForList(req, options = {}) {
+  const { whereClause, whereWithoutConclusion, conclusionPredicate, queryParams } = buildControlFormsListQueryParts(req, options);
+  const filterFrom = controlFormsFilterFrom(req);
+  if (req.query.view === 'filters') {
+    const result = await pool.query(`
+      SELECT DISTINCT TRIM(cf.financial_year) AS financial_year
+        ${options.assignmentEligibleOnly ? '' : ', TRIM(cf.business_process) AS business_process'}
+      ${filterFrom}${whereClause}
+      ORDER BY financial_year DESC NULLS LAST
+    `, queryParams);
     return result.rows;
+  }
+  if (req.query.view === 'missing_due_dates') {
+    const result = await pool.query(`
+      SELECT cf.form_id ${filterFrom}${whereClause} AND cf.due_date IS NULL
+    `, queryParams);
+    return result.rows;
+  }
+
+  const table = req.query.view === 'table';
+  const loadRows = async (limit = '', params = queryParams) => {
+    if (table) return loadTableRows(req, options, whereClause, params, LIST_ORDER + limit);
+    // Document browsers and other legacy consumers still require the full payload.
+    const result = await pool.query(
+      `${CONTROL_FORMS_LIST_SELECT}${CONTROL_FORMS_LIST_FROM}${whereClause}${LIST_ORDER}${limit}`, params
+    );
+    await attachControlFormDocuments(pool, result.rows);
+    return result;
+  };
+  if (req.query.page === undefined && req.query.page_size === undefined) {
+    return (await loadRows()).rows;
   }
 
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
@@ -564,45 +618,36 @@ async function getControlFormsForList(req, options = {}) {
   const limitParamIndex = queryParams.length + 1;
   const offsetParamIndex = queryParams.length + 2;
 
-  const countQuery = `SELECT COUNT(*)::int AS total${CONTROL_FORMS_LIST_FROM}${whereClause}`;
   const summaryQuery = `
     SELECT
-      COUNT(*) FILTER (WHERE COALESCE(cf.deficiency_action_status, FALSE) = TRUE AND pod.form_id IS NULL)::int AS action_required_count,
-      COUNT(*) FILTER (WHERE COALESCE(cf.pending_changes, FALSE) = TRUE)::int AS pending_change_request_count
-    ${CONTROL_FORMS_LIST_FROM}${whereClause}
+      COUNT(*) FILTER (WHERE matches)::int AS total,
+      COUNT(*) FILTER (WHERE matches AND action_required)::int AS action_required_count,
+      COUNT(*) FILTER (WHERE matches AND pending_changes)::int AS pending_change_request_count,
+      ARRAY_AGG(DISTINCT conclusion_label) AS conclusion_options
+    FROM (
+      SELECT
+        ${conclusionPredicate} AS matches,
+        cf.deficiency_action_status AND pod.form_id IS NULL AS action_required,
+        cf.pending_changes,
+        COALESCE(INITCAP(NULLIF(TRIM(cf.control_design_conclusion), '')), 'None') AS conclusion_label
+      ${controlFormsFilterFrom(req, true)}${whereWithoutConclusion}
+    ) scoped
   `;
-  const conclusionOptionsQuery = `
-    SELECT DISTINCT
-      CASE
-        WHEN cf.control_design_conclusion IS NULL OR TRIM(cf.control_design_conclusion) = '' THEN 'None'
-        ELSE INITCAP(TRIM(cf.control_design_conclusion))
-      END AS conclusion_label
-    ${CONTROL_FORMS_LIST_FROM}${conclusionOptionsWhereClause}
-    ORDER BY conclusion_label
-  `;
-  const dataQuery = `${CONTROL_FORMS_LIST_SELECT}${CONTROL_FORMS_LIST_FROM}${whereClause}${orderByClause} LIMIT $${limitParamIndex} OFFSET $${offsetParamIndex}`;
-
-  const [countResult, summaryResult, conclusionOptionsResult, dataResult] = await Promise.all([
-    pool.query(countQuery, queryParams),
+  const [summaryResult, dataResult] = await Promise.all([
     pool.query(summaryQuery, queryParams),
-    pool.query(conclusionOptionsQuery, conclusionOptionsQueryParams),
-    pool.query(dataQuery, [...queryParams, pageSize, offset]),
+    loadRows(` LIMIT $${limitParamIndex} OFFSET $${offsetParamIndex}`, [...queryParams, pageSize, offset]),
   ]);
-
-  await attachControlFormDocuments(pool, dataResult.rows);
 
   const summaryRow = summaryResult.rows[0] || {};
   return {
     rows: dataResult.rows,
-    total: Number(countResult.rows[0]?.total || 0),
+    total: Number(summaryRow.total || 0),
     page,
     page_size: pageSize,
     summary: {
       action_required_count: Number(summaryRow.action_required_count || 0),
       pending_change_request_count: Number(summaryRow.pending_change_request_count || 0),
-      conclusion_options: conclusionOptionsResult.rows
-        .map((row) => String(row.conclusion_label || '').trim())
-        .filter(Boolean)
+      conclusion_options: (summaryRow.conclusion_options || [])
         .sort((a, b) => {
           if (a === 'None') return 1;
           if (b === 'None') return -1;
@@ -775,7 +820,7 @@ const MAX_BULK_IMPORT_ROWS = 5000;
 async function getRacmDeleteEnabled(req, res) {
   return res.status(200).json({
     success: true,
-    enabled: isRacmDeleteEnabled(),
+    enabled: isRacmDeleteEnabled(req.user),
   });
 }
 
@@ -1134,7 +1179,7 @@ async function getRacmAccessError(clientOrPool, form, user) {
 
   if (role === 'user') {
     const ownerEmail = String(form?.control_owner ?? form?.controlOwner ?? '').trim().toLowerCase();
-    return ownerEmail === userEmail
+    return userEmail && ownerEmail === userEmail && !form.assigned_to_coordinator
       ? null
       : { status: 403, message: 'Access denied. You are not assigned as this RACM’s process owner.' };
   }
@@ -1775,14 +1820,14 @@ async function getControlFormsStats(req, res) {
 
     const query = `
       SELECT
-        COUNT(DISTINCT cf.id)::int AS total_racms,
-        COUNT(DISTINCT cf.id) FILTER (
-          WHERE LOWER(TRIM(COALESCE(cf.status, ''))) = 'approved'
+        COUNT(*)::int AS total_racms,
+        COUNT(*) FILTER (
+          WHERE LOWER(TRIM(cf.status)) = 'approved'
         )::int AS approved_racms,
-        COUNT(DISTINCT cf.id) FILTER (
-          WHERE LOWER(TRIM(COALESCE(cf.status, ''))) = 'rejected'
+        COUNT(*) FILTER (
+          WHERE LOWER(TRIM(cf.status)) = 'rejected'
         )::int AS rejected_racms
-      ${CONTROL_FORMS_LIST_FROM}${whereClause}
+      ${controlFormsFilterFrom(req)}${whereClause}
     `;
     const result = await pool.query(query, queryParams);
     const row = result.rows[0] || {};
@@ -1876,17 +1921,27 @@ async function downloadDocument(req, res) {
 }
 
 
+// Keep the detail badge and history dialog scoped to the same requests.
+function changeRequestHistoryFilter(role) {
+  if (role === 'user') return 'AND LOWER(TRIM(cr.requested_by_email)) = LOWER($2)';
+  if (role === 'company_co') return 'AND LOWER(TRIM(cr.reviewed_by_email)) = LOWER($2)';
+  return '';
+}
+
 // Get single RACM by form_id
 async function getControlFormById(req, res) {
   try {
     const { form_id } = req.params;
     const loggedInUserRole = String(req.user?.role || '').trim().toLowerCase();
     
-    // SELECT cf.* returns all RACM columns; unit and approver details are joined for display.
-    // Timestamp columns are re-selected with AT TIME ZONE 'UTC' so clients get timestamptz.
+    const historyFilter = changeRequestHistoryFilter(loggedInUserRole);
     const query = `
       SELECT
         cf.*,
+        ${historyFilter ? `(
+          SELECT COUNT(*)::int FROM change_request cr
+          WHERE cr.form_id = cf.form_id ${historyFilter}
+        )` : '0'} AS change_request_count,
         ${controlFormsUtcOverridesSql('cf')},
         ${CONTROLS_REMINDER_SELECT_SQL},
         NULLIF(TRIM(c.company_name), '') AS company_name,
@@ -1934,8 +1989,9 @@ async function getControlFormById(req, res) {
         ON LOWER(TRIM(approver.email_id)) = LOWER(TRIM(COALESCE(approver_map.approver_email_id, '')))
       WHERE cf.form_id = $1
     `;
-    const result = await pool.query(query, [form_id]);
-    
+    const params = historyFilter ? [form_id, req.user.email_id.trim()] : [form_id];
+    const result = await pool.query(query, params);
+
     if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
@@ -1949,31 +2005,10 @@ async function getControlFormById(req, res) {
     }
     
     const formData = result.rows[0];
-    await attachControlFormDocuments(pool, [formData]);
-    formData.deficiency_response = await getDeficiencyResponseByFormId(pool, form_id);
-    formData.process_owner_declaration = await getProcessOwnerDeclarationByFormId(pool, form_id);
-    if (formData.process_owner_declaration?.no_furthure_submission) {
-      formData.deficiency_action_status = false;
-    }
-    
-    const dataForClient =
-      loggedInUserRole === 'user'
-        ? shapeControlFormJsonForProcessOwner(formData)
-        : formData;
-
-    if (await isRacmTemplateSchemaReady(pool)) {
-      const templateId = dataForClient.template_id;
-      if (templateId) {
-        const templatePayload = await getTemplateWithFieldsById(pool, templateId);
-        if (templatePayload.ok) {
-          dataForClient.template = templatePayload.template;
-          dataForClient.field_definitions = templatePayload.fields;
-        }
-      }
-      const dynamicPayload = await loadDynamicFieldValuesForForm(pool, form_id);
-      dataForClient.dynamic_values = dynamicPayload.dynamic_values;
-      dataForClient.dynamic_value_rows = dynamicPayload.dynamic_value_rows;
-    }
+    await attachRacmDetails(pool, formData);
+    const dataForClient = loggedInUserRole === 'user'
+      ? shapeControlFormJsonForProcessOwner(formData)
+      : formData;
 
     res.status(200).json({
       success: true,
@@ -3766,16 +3801,8 @@ async function getChangeRequestHistory(req, res) {
 
     const userRole = String(req.user?.role || '').trim().toLowerCase();
     const userEmail = String(req.user?.email_id || '').trim();
-    let filterSql = '';
-    const queryParams = [normalizedFormId];
-
-    if (userRole === 'user') {
-      filterSql = 'AND LOWER(TRIM(requested_by_email)) = LOWER(TRIM($2))';
-      queryParams.push(userEmail);
-    } else if (userRole === 'company_co') {
-      filterSql = 'AND LOWER(TRIM(COALESCE(reviewed_by_email, \'\'))) = LOWER(TRIM($2))';
-      queryParams.push(userEmail);
-    }
+    const filterSql = changeRequestHistoryFilter(userRole);
+    const queryParams = filterSql ? [normalizedFormId, userEmail] : [normalizedFormId];
 
     const requestsResult = await pool.query(
       `
@@ -5072,18 +5099,10 @@ async function deleteControlForm(req, res) {
       });
     }
 
-    const userRole = user.role;
-    if (userRole !== 'company_co') {
+    if (!isRacmDeleteEnabled(user)) {
       return res.status(403).json({
         success: false,
         message: 'Access denied. Only company coordinators can delete RACM entries.'
-      });
-    }
-
-    if (!isRacmDeleteEnabled()) {
-      return res.status(403).json({
-        success: false,
-        message: 'RACM deletion is available only when the server is running in development.',
       });
     }
 
@@ -5205,19 +5224,12 @@ async function deleteControlFormsBulk(req, res) {
     if (!user) {
       return res.status(401).json({ success: false, message: 'User not found' });
     }
-    if (user.role !== 'company_co') {
+    if (!isRacmDeleteEnabled(user)) {
       return res.status(403).json({
         success: false,
         message: 'Access denied. Only company coordinators can delete RACM entries.',
       });
     }
-    if (!isRacmDeleteEnabled()) {
-      return res.status(403).json({
-        success: false,
-        message: 'RACM deletion is available only when the server is running in development.',
-      });
-    }
-
     const coordinatorCompany = String(user.companyIdentifier || '').trim();
     const coordinatorEmail = String(req.user?.email_id || '').trim().toLowerCase();
     const formsResult = await pool.query(

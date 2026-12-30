@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
+import { toast } from 'react-hot-toast'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Box from '@mui/material/Box'
@@ -399,7 +399,7 @@ function moveAcdLegendAboveProcessCards(xml) {
     .replace(/(<a:ext\b[^>]*\bcy=")[0-9]+/, (_match, prefix) => `${prefix}200000`))
 }
 
-function compileBusinessProcessSlides(files, data) {
+function compileBusinessProcessSlides(files, data, { strFromU8, strToU8 }) {
   const dividerTemplate = strFromU8(files['ppt/slides/slide6.xml'])
   const observationTemplate = strFromU8(files['ppt/slides/slide7.xml'])
   const descriptionTemplate = findShape(observationTemplate, (shape) => shapeText(shape).includes('Control Description') && shapeText(shape).includes('Remarks:'))
@@ -510,6 +510,40 @@ function updateRiskDistribution(xml, totals) {
   })
 }
 
+// Slide 5 has two rows of fixed-height cards. Keep the count in a separate
+// shape so that wrapping a process name cannot move it behind the outcomes.
+function layoutProcessCards(xml) {
+  const emuPerPoint = 12700
+  const nameHeight = 35
+  let nextId = Math.max(...Array.from(xml.matchAll(/<p:cNvPr\b[^>]*\bid="(\d+)"/g), m => Number(m[1]))) + 1
+  return xml.replace(/<p:sp\b[\s\S]*?<\/p:sp>/g, (shape) => {
+    const name = shapeName(shape)
+    if (!/^Process .+ Name$/.test(name)) return shape
+    const paragraphs = shape.match(/<a:p>[\s\S]*?<\/a:p>/g)
+    if (paragraphs?.length !== 2) return shape
+    const [title, count] = paragraphs
+    const text = shapeText(title).replace(/&(?:amp|quot|apos|lt|gt);/g, 'x')
+    const width = Number(shape.match(/<a:ext\b[^>]*\bcx="(\d+)"/)?.[1]) / emuPerPoint
+    if (!width) return shape
+    let fontSize = 13
+    while (fontSize > 6) {
+      const chars = Math.max(1, Math.floor(width / (fontSize * 0.56)))
+      if (estimateWrappedLineCount(text, chars) * fontSize * 1.22 <= nameHeight) break
+      fontSize -= 0.5
+    }
+
+    // Reuse the template's runs, including the contrasting colors on dark cards.
+    const titleShape = setShapeHeight(setShapeY(shape, -6 * emuPerPoint), nameHeight * emuPerPoint)
+      .replace(count, '')
+      .replace('anchor="t"', 'anchor="ctr"')
+      .replace(/sz="\d+"/g, 'sz="' + Math.round(fontSize * 100) + '"')
+    const countShape = setShapeHeight(setShapeY(shape, 30 * emuPerPoint), 14 * emuPerPoint)
+      .replace(title, '')
+      .replace(/<p:cNvPr\b[^>]*\/>/, '<p:cNvPr id="' + nextId++ + '" name="' + name.replace(/ Name$/, ' Count') + '"/>')
+    return titleShape + countShape
+  })
+}
+
 function updateProcessOutcomeText(xml, processes = []) {
   return xml.replace(/<p:sp\b[\s\S]*?<\/p:sp>/g, (shape) => {
     const name = shape.match(/<p:cNvPr\b[^>]*\bname="([^"]+)"/)?.[1] || ''
@@ -562,10 +596,8 @@ function buildReplacements(data) {
     EFFECTIVE_PERCENT: percent(totals.effective_count, controls),
     DEVIATION_COUNT: number(totals.deviation_count),
     TOTAL_DEVIATION_COUNT: number(totals.deviation_count),
-    DEVIATION_PROCESS_COUNT: processes.filter((process) => number(process.deviation_count) > 0).length,
     INEFFECTIVE_COUNT: number(totals.ineffective_count),
     TOTAL_INEFFECTIVE_COUNT: number(totals.ineffective_count),
-    INEFFECTIVE_PROCESSES: processes.filter((process) => number(process.ineffective_count) > 0).length,
     HIGH_CONTROL_COUNT: number(totals.high_count),
     MEDIUM_CONTROL_COUNT: number(totals.medium_count),
     LOW_CONTROL_COUNT: number(totals.low_count),
@@ -599,7 +631,8 @@ function buildReplacements(data) {
   return Object.fromEntries(Object.entries(replacements).map(([key, value]) => [key, safeText(value)]))
 }
 
-function fillPresentation(arrayBuffer, data) {
+async function fillPresentation(arrayBuffer, data) {
+  const { unzipSync, zipSync, strFromU8, strToU8 } = await import('fflate')
   const files = unzipSync(new Uint8Array(arrayBuffer))
   const replacements = buildReplacements(data)
   const processCount = Array.isArray(data.processes) ? Math.min(data.processes.length, 10) : 0
@@ -610,6 +643,9 @@ function fillPresentation(arrayBuffer, data) {
       xml = updateDonutCharts(xml, data.totals || {})
     }
     if (path === 'ppt/slides/slide5.xml') {
+      // Remove only the unlabeled affected-process counts, keeping the KPI totals.
+      xml = xml.replace(/<a:p>[\s\S]*?<\/a:p>/g, paragraph =>
+        /\{\{(?:DEVIATION_PROCESS_COUNT|INEFFECTIVE_PROCESSES)\}\}/.test(paragraph) ? '' : paragraph)
       xml = updateRiskDistribution(xml, data.totals || {})
       xml = updateProcessOutcomeText(xml, data.processes || [])
     }
@@ -641,9 +677,10 @@ function fillPresentation(arrayBuffer, data) {
       xml = moveAcdLegendAboveProcessCards(xml)
     }
     xml = xml.replace(/\{\{([A-Z0-9_]+)\}\}/g, (placeholder, key) => replacements[key] ?? '')
+    if (path === 'ppt/slides/slide5.xml') xml = layoutProcessCards(xml)
     files[path] = strToU8(xml)
   })
-  compileBusinessProcessSlides(files, data)
+  compileBusinessProcessSlides(files, data, { strFromU8, strToU8 })
   return zipSync(files, { level: 6 })
 }
 
@@ -662,7 +699,7 @@ export default function PptxReportExport({ templateUrl, dataEndpoint, financialY
       if (!dataResponse.ok || !result?.success) throw new Error(result?.message || 'Could not load report data')
       const templateResponse = await fetch(templateUrl)
       if (!templateResponse.ok) throw new Error('Could not load the PowerPoint template')
-      const file = fillPresentation(await templateResponse.arrayBuffer(), result.data)
+      const file = await fillPresentation(await templateResponse.arrayBuffer(), result.data)
       const blob = new Blob([file], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -672,6 +709,12 @@ export default function PptxReportExport({ templateUrl, dataEndpoint, financialY
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const companyName = result.data.companyName?.trim() || 'your company'
+      toast(`This PowerPoint report combines data from all units of ${companyName} for ${financialYear}.`, {
+        id: 'pptx-report-scope',
+        duration: 6000,
+        style: { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+      })
     } catch (err) {
       setError(err.message || 'Could not generate the PowerPoint report')
     } finally {

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { canonicalControlTypeLabel } = require('../../utils/control_classification_allowed_values');
 const { pool } = require('../../utils/db');
 const { prisma } = require('../../lib/prisma');
 const { sqlOrderByControlNumberAsc, sortByControlNumber } = require('../../utils/controlNumberSort');
@@ -241,7 +242,7 @@ async function loadControlPayloadForDesignGap(companyIdentifier, formId, coordin
     control_objective: row.control_objective,
     standard_control_description: row.standard_control_description,
     nature_of_control: row.nature_of_control,
-    control_type_ma: row.control_type_ma,
+    control_type_ma: canonicalControlTypeLabel(row.control_type_ma),
     control_type_fo: row.control_type_fo,
     control_frequency: row.control_frequency,
     control_performer: row.control_performer,

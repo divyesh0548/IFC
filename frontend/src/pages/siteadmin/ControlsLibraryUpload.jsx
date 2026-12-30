@@ -19,7 +19,6 @@ import DeleteIcon from '@mui/icons-material/Delete'
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import { toast } from 'react-hot-toast'
-import * as XLSX from 'xlsx'
 import { useNavigate } from 'react-router-dom'
 import ManagementPageHeader from '../../components/ManagementPageHeader'
 import { apiUrl } from '../../config/api'
@@ -29,6 +28,7 @@ import { getManagementTableBorderColor } from '../../uiConstants'
 
 async function readWorkbookSheetNames(file) {
   const buffer = await file.arrayBuffer()
+  const XLSX = await import('xlsx')
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: false })
   return Array.isArray(workbook.SheetNames) ? workbook.SheetNames : []
 }

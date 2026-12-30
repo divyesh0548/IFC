@@ -26,7 +26,7 @@ import { usePersistentFilterState, useValidatePersistentFilter } from '../../hoo
 import {
   getFieldValue,
   classifyNatureOfControl,
-  classifyControlType,
+  getControlType,
   classifyRiskHeatValue,
   isKeyControlValue,
   isNonKeyControlValue,
@@ -88,7 +88,7 @@ const createBusinessProcessSummaryRows = (forms, futureFilters = {}) => {
     }
 
     const natureOfControl = classifyNatureOfControl(getFieldValue(form, 'nature_of_control', 'natureOfControl'))
-    const controlType = classifyControlType(getFieldValue(form, 'control_type_ma', 'controlTypeMa'))
+    const controlType = getControlType(form)
     const riskHeat = classifyRiskHeatValue(form)
 
     row.totalRacms += 1
@@ -140,7 +140,7 @@ const countControlsByCombination = (forms, filters = {}) =>
       return counts
     }
 
-    const controlType = classifyControlType(getFieldValue(form, 'control_type_ma', 'controlTypeMa'))
+    const controlType = getControlType(form)
     const riskHeat = classifyRiskHeatValue(form)
     const isKey = isKeyControlValue(form)
     const isHighRisk = riskHeat === 'high'

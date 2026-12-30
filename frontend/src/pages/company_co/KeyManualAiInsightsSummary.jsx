@@ -719,9 +719,9 @@ function KeyManualAiInsightsSummary() {
           <Button
             variant="outlined"
             disabled={!reportData || reportLoading}
-            onClick={() => {
+            onClick={async () => {
               try {
-                downloadKeyManualReportPdf(reportData)
+                await downloadKeyManualReportPdf(reportData)
                 toast.success('PDF downloaded')
               } catch (error) {
                 toast.error(error.message || 'Failed to export PDF')

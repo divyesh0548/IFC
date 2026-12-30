@@ -22,7 +22,7 @@ import TablePagination from '@mui/material/TablePagination'
 import Tooltip from '@mui/material/Tooltip'
 import ArrowOutwardRoundedIcon from '@mui/icons-material/ArrowOutwardRounded'
 import { useTheme } from '@mui/material/styles'
-import * as XLSX from 'xlsx'
+import { loadExcelForDownload } from '../../utils/loadExcelForDownload'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { usePersistentFilterState, useValidatePersistentFilter } from '../../hooks/usePersistentFilterState'
@@ -659,7 +659,7 @@ function RiskAnalysis() {
     }
   }
 
-  const exportOverallMissingRisksPdf = () => {
+  const exportOverallMissingRisksPdf = async () => {
     const risks = Array.isArray(overallMissingRisks?.risks)
       ? overallMissingRisks.risks
       : Array.isArray(overallMissingRisks?.response_json?.risks)
@@ -683,7 +683,7 @@ function RiskAnalysis() {
     const businessProcess = String(overallMissingRisks?.business_process || filterBusinessProcesses[0] || '').trim()
     const financialYear = filterFinancialYears.length === 1 ? filterFinancialYears[0] : filterFinancialYears.join(', ')
     try {
-      downloadOverallMissingRisksReportPdf({
+      await downloadOverallMissingRisksReportPdf({
         meta: {
           company_name: '',
           unit_id: unitId,
@@ -702,7 +702,7 @@ function RiskAnalysis() {
     }
   }
 
-  const exportConciseListExcel = () => {
+  const exportConciseListExcel = async () => {
     const risks = Array.isArray(conciseList?.risks) ? conciseList.risks : []
     if (!risks.length) {
       toast.error('No concise risk list is available to export.')
@@ -729,6 +729,8 @@ function RiskAnalysis() {
       Stale: conciseList?.stale ? 'Yes' : 'No',
     }))
 
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.json_to_sheet(rows)
     worksheet['!cols'] = [
       { wch: 8 },
@@ -1769,9 +1771,9 @@ function RiskAnalysis() {
           <Button
             variant="outlined"
             disabled={!reportData || reportLoading}
-            onClick={() => {
+            onClick={async () => {
               try {
-                downloadRiskAnalysisReportPdf(reportData)
+                await downloadRiskAnalysisReportPdf(reportData)
                 toast.success('PDF downloaded')
               } catch (error) {
                 toast.error(error.message || 'Failed to export PDF')

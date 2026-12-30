@@ -7,6 +7,7 @@ const { getCcEmailsForRacm } = require('../../utils/racm_cc_recipients');
 const {
   attachControlFormDocuments,
 } = require('../../utils/racm_documents');
+const { attachRacmDetails } = require('../../utils/racm_detail');
 const { getDeficiencyResponseByFormId } = require('../../utils/deficiency_response');
 const {
   getCoordinatorEmailForUnit,
@@ -267,6 +268,23 @@ async function notifyProcessOwnerRacmDecision(processOwnerEmail, form_id, status
   } catch (emailError) {
     console.error('RACM decision email error');
     devLog(`Error sending email to ${ownerTrim}:`, emailError);
+  }
+}
+
+async function getMappedUnits(req, res) {
+  try {
+    const result = await pool.query(`
+      SELECT DISTINCT cum.unit_id, cum.unit_name
+      FROM control_forms cf
+      ${buildScopedApproverJoinSql('cf', '$1', 'resolved_approver')}
+      INNER JOIN company_unit_master cum
+        ON cum.company_identifier = cf.company_identifier AND cum.unit_id = cf.unit_id
+      ORDER BY cum.unit_name NULLS LAST, cum.unit_id
+    `, [req.approver.email_id]);
+    return res.json({ success: true, data: { mapped_units: result.rows } });
+  } catch (error) {
+    console.error('Error loading approver units:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load assigned units' });
   }
 }
 
@@ -947,9 +965,11 @@ async function getControlForms(req, res) {
 
     let query = `
       SELECT 
-        cf.*,
-        ${controlFormsUtcOverridesSql('cf')},
-        c.company_name,
+        cf.id, cf.form_id, cf.control_number, cf.business_process, cf.sub_process,
+        cf.standard_control_description, cf.financial_year, cf.unit_id,
+        cf.control_owner, cf.active, cf.status, cf.control_design_conclusion,
+        cf.deficiency_response_status,
+        cf.sent_for_approval_timestamp AT TIME ZONE 'UTC' AS sent_for_approval_timestamp,
         CASE
           WHEN COALESCE(cf.assigned_to_coordinator, FALSE) = TRUE THEN
             COALESCE(NULLIF(TRIM(coord_u.emp_name), ''), NULLIF(TRIM(cf.coordinator_assigned_by), ''))
@@ -959,7 +979,6 @@ async function getControlForms(req, res) {
         NULLIF(TRIM(cum.unit_name), '') AS unit_name
       FROM control_forms cf
       ${scopedApproverRacmJoin('cf')}
-      LEFT JOIN companies c ON cf.company_identifier = c.company_identifier
       LEFT JOIN company_unit_master cum
         ON cum.company_identifier = cf.company_identifier
        AND cum.unit_id = cf.unit_id
@@ -1003,7 +1022,6 @@ async function getControlForms(req, res) {
     query += ' ORDER BY cf.created_at DESC';
 
     const result = await pool.query(query, queryParams);
-    await attachControlFormDocuments(pool, result.rows);
 
     res.status(200).json({
       success: true,
@@ -1054,27 +1072,8 @@ async function getControlFormById(req, res) {
       return;
     }
 
-    await attachControlFormDocuments(pool, [result.rows[0]]);
     const dataForClient = result.rows[0];
-    dataForClient.deficiency_response = await getDeficiencyResponseByFormId(pool, form_id);
-    dataForClient.process_owner_declaration = await getProcessOwnerDeclarationByFormId(pool, form_id);
-    if (dataForClient.process_owner_declaration?.no_furthure_submission) {
-      dataForClient.deficiency_action_status = false;
-    }
-
-    if (await isRacmTemplateSchemaReady(pool)) {
-      const templateId = dataForClient.template_id;
-      if (templateId) {
-        const templatePayload = await getTemplateWithFieldsById(pool, templateId);
-        if (templatePayload.ok) {
-          dataForClient.template = templatePayload.template;
-          dataForClient.field_definitions = templatePayload.fields;
-        }
-      }
-      const dynamicPayload = await loadDynamicFieldValuesForForm(pool, form_id);
-      dataForClient.dynamic_values = dynamicPayload.dynamic_values;
-      dataForClient.dynamic_value_rows = dynamicPayload.dynamic_value_rows;
-    }
+    await attachRacmDetails(pool, dataForClient);
 
     res.status(200).json({
       success: true,
@@ -1608,6 +1607,7 @@ async function getIfcReportExportUnits(req, res) {
 
 module.exports = {
   getHomeStats,
+  getMappedUnits,
   getDashboard,
   getPendingApprovals,
   approveForm,

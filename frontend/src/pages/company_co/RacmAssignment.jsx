@@ -267,12 +267,7 @@ function RacmAssignment() {
     )]
   }
 
-  const racmHasSampleDocument = (form) => {
-    if (Array.isArray(form?.sample_docs) && form.sample_docs.some((doc) => String(doc?.sample_doc || '').trim() !== '')) {
-      return true
-    }
-    return String(form?.sample_doc || '').trim() !== ''
-  }
+  const racmHasSampleDocument = (form) => Boolean(form?.has_sample_doc)
 
   useEffect(() => {
     if (companyIdentifier) {
@@ -326,7 +321,7 @@ function RacmAssignment() {
     }
 
     try {
-      const url = `${API_BASE_URL}/api/control-forms/assignment-eligible?company_identifier=${encodeURIComponent(companyId)}`
+      const url = `${API_BASE_URL}/api/control-forms/assignment-eligible?view=filters&company_identifier=${encodeURIComponent(companyId)}`
       const response = await fetch(url, {
         method: 'GET',
         credentials: 'include',
@@ -406,7 +401,7 @@ function RacmAssignment() {
     
     setLoading(true)
     try {
-      let url = `${API_BASE_URL}/api/control-forms/assignment-eligible?company_identifier=${encodeURIComponent(companyIdentifier)}`
+      let url = `${API_BASE_URL}/api/control-forms/assignment-eligible?view=table&company_identifier=${encodeURIComponent(companyIdentifier)}`
       
       if (filterBusinessProcess !== 'all') {
         url += `&business_process=${encodeURIComponent(filterBusinessProcess)}`

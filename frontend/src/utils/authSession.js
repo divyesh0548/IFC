@@ -1,3 +1,4 @@
+import { authPath, returnTarget } from './authRedirect'
 import { API_BASE_URL } from '../config/api'
 import {
   STORAGE_KEYS,
@@ -45,7 +46,7 @@ function redirectToLogin() {
     return
   }
 
-  const currentPath = `${window.location.pathname}${window.location.search}`
+  const loginPath = authPath('/login', returnTarget(window.location))
   if (isPublicAppPath(window.location.pathname)) {
     return
   }
@@ -53,10 +54,6 @@ function redirectToLogin() {
   redirecting = true
   clearClientAuthState()
   clearAuthFromSessionHandler()
-
-  const loginPath = currentPath && currentPath !== '/login'
-    ? `/login?redirect=${encodeURIComponent(currentPath)}`
-    : '/login'
 
   window.location.replace(loginPath)
 }

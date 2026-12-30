@@ -35,7 +35,7 @@ import ListAltRoundedIcon from '@mui/icons-material/ListAltRounded';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { toast } from 'react-hot-toast';
-import * as XLSX from 'xlsx';
+import { loadExcelForDownload } from '../../utils/loadExcelForDownload'
 import {
   FORM_DETAIL_CONTENT_STACK_SX,
   FORM_DETAIL_ROOT_SX,
@@ -109,45 +109,10 @@ function ApproverFormDetail() {
   }, [])
 
   useEffect(() => {
-    let cancelled = false
-
-    const checkAccessAndFetch = async () => {
-      setLoading(true)
-      setError(null)
-
-      try {
-        const accessResponse = await fetch(
-          apiUrl(`/api/approver/control-forms/${form_id}/access`),
-          {
-            method: 'GET',
-            credentials: 'include',
-          }
-        )
-        const accessData = await accessResponse.json()
-
-        if (cancelled) return
-
-        if (!accessResponse.ok || !accessData.success || accessData.data?.allowed !== true) {
-          toast.error(accessData.message || 'You are not authorized to access this RACM')
-          navigate('/approver/dashboard', { replace: true })
-          return
-        }
-
-        await fetchFormData()
-      } catch (accessError) {
-        console.error('Approver access check error:', accessError)
-        if (!cancelled) {
-          toast.error('Failed to verify RACM access')
-          navigate('/approver/dashboard', { replace: true })
-        }
-      }
-    }
-
-    checkAccessAndFetch()
-
-    return () => {
-      cancelled = true
-    }
+    // The detail endpoint enforces the current assignment and active status.
+    const controller = new AbortController()
+    fetchFormData(controller.signal)
+    return () => controller.abort()
   }, [form_id, navigate])
 
   useEffect(() => {
@@ -195,16 +160,25 @@ function ApproverFormDetail() {
     [formData?.field_definitions]
   )
 
-  const fetchFormData = async () => {
+  const fetchFormData = async (signal) => {
     setLoading(true)
     setError(null)
     try {
       const response = await fetch(apiUrl(`/api/approver/control-forms/${form_id}`), {
+        signal,
         method: 'GET',
         credentials: 'include',
       })
 
       const data = await response.json()
+
+      if (signal?.aborted) return
+      if (response.status === 403 || response.status === 404) {
+        setFormData(null)
+        toast.error(data.message || 'You no longer have access to this RACM.')
+        navigate('/approver/dashboard', { replace: true })
+        return
+      }
 
       if (response.ok && data.success) {
         setFormData(data.data)
@@ -221,10 +195,11 @@ function ApproverFormDetail() {
         setError(data.message || 'Failed to fetch form data')
       }
     } catch (error) {
+      if (signal?.aborted) return
       console.error('Error fetching form data:', error)
       setError('Error fetching form data')
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }
 
@@ -589,7 +564,7 @@ function ApproverFormDetail() {
       .filter(Boolean)
   }
 
-  const handleDownloadSampleRequired = () => {
+  const handleDownloadSampleRequired = async () => {
     const sampleRequiredValue = formData?.sample_required
     const rows = getSampleRequiredRows(sampleRequiredValue)
 
@@ -603,6 +578,8 @@ function ApproverFormDetail() {
       ...rows.map((row) => [row]),
     ]
 
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.aoa_to_sheet(worksheetRows)
     worksheet['!cols'] = [{ wch: 36 }]
 

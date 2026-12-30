@@ -1,6 +1,13 @@
 {
   "nature_of_control": ["Preventive", "Detective"],
-  "control_type_ma": ["Manual", "Automated", "Semi-Automated"],
+  "control_type_ma": [
+    "Manual",
+    "Automated",
+    "Semi-Automated",
+    "Automative",
+    "Automated through Dashboard",
+    "Automated- Through Dashboard"
+  ],
   "control_type_fo": ["Financial", "Operational"],
   "key_control": ["Yes", "No", "Key", "Non Key", "Key Controls", "Non-Key Controls"]
 }

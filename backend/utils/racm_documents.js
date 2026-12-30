@@ -93,24 +93,26 @@ async function getControlFormDocumentRows(db, formIds) {
     };
   }
 
-  const sampleResult = await db.query(
-    `
-      SELECT id, form_id, sample_doc, user_id, ${createdAtUtcSql('created_at')}
-      FROM sample_docs
-      WHERE form_id = ANY($1::text[])
-      ORDER BY id ASC
-    `,
-    [ids]
-  );
-  const userResult = await db.query(
-    `
-      SELECT id, form_id, doc_uploaded_by_user, user_id, ${createdAtUtcSql('created_at')}
-      FROM racm_docs
-      WHERE form_id = ANY($1::text[])
-      ORDER BY id ASC
-    `,
-    [ids]
-  );
+  const [sampleResult, userResult] = await Promise.all([
+    db.query(
+      `
+        SELECT id, form_id, sample_doc, user_id, ${createdAtUtcSql('created_at')}
+        FROM sample_docs
+        WHERE form_id = ANY($1::text[])
+        ORDER BY id ASC
+      `,
+      [ids]
+    ),
+    db.query(
+      `
+        SELECT id, form_id, doc_uploaded_by_user, user_id, ${createdAtUtcSql('created_at')}
+        FROM racm_docs
+        WHERE form_id = ANY($1::text[])
+        ORDER BY id ASC
+      `,
+      [ids]
+    ),
+  ]);
 
   const sampleDocsByFormId = new Map();
   for (const row of sampleResult.rows) {

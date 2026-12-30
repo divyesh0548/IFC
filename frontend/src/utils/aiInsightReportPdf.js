@@ -1,5 +1,3 @@
-import { jsPDF } from 'jspdf'
-
 function safeText(value) {
   return String(value ?? '')
     .replace(/\s+/g, ' ')
@@ -73,7 +71,8 @@ function filePart(value, fallback) {
   return safeText(value || fallback).replace(/[^\w.-]+/g, '_')
 }
 
-function createReportDocument() {
+async function createReportDocument() {
+  const { jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const pageWidth = doc.internal.pageSize.getWidth()
   const pageHeight = doc.internal.pageSize.getHeight()
@@ -223,8 +222,8 @@ function headerFromReport(reportData) {
   }
 }
 
-export function downloadKeyManualReportPdf(reportData) {
-  const state = createReportDocument()
+export async function downloadKeyManualReportPdf(reportData) {
+  const state = await createReportDocument()
   const { doc, margin, contentWidth } = state
   const header = headerFromReport(reportData)
   const controls = header.controls
@@ -278,8 +277,8 @@ export function downloadKeyManualReportPdf(reportData) {
   doc.save(`key_manual_report_${header.unitPart}_${header.bpPart}_${fileStamp()}.pdf`)
 }
 
-export function downloadRiskAnalysisReportPdf(reportData) {
-  const state = createReportDocument()
+export async function downloadRiskAnalysisReportPdf(reportData) {
+  const state = await createReportDocument()
   const { doc, margin, contentWidth } = state
   const header = headerFromReport(reportData)
   const controls = header.controls
@@ -401,8 +400,8 @@ export function downloadRiskAnalysisReportPdf(reportData) {
   doc.save(`risk_analysis_report_${header.unitPart}_${header.bpPart}_${fileStamp()}.pdf`)
 }
 
-export function downloadOverallMissingRisksReportPdf(reportData) {
-  const state = createReportDocument()
+export async function downloadOverallMissingRisksReportPdf(reportData) {
+  const state = await createReportDocument()
   const { doc, margin, contentWidth } = state
   const header = headerFromReport(reportData)
   const risks = Array.isArray(reportData?.risks)

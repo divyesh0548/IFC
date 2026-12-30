@@ -1,6 +1,7 @@
 import FailedRacmNotice from '../../components/FailedRacmNotice'
 import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { ROLE_HOME_ROUTES } from '../../utils/authRedirect'
 import { useTheme } from '@mui/material/styles'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
@@ -27,11 +28,11 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import InsertDriveFileRoundedIcon from '@mui/icons-material/InsertDriveFileRounded'
-import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import DocumentUploadGuide from '../../components/racm/DocumentUploadGuide'
 import AddIcon from '@mui/icons-material/Add'
 import EditNoteIcon from '@mui/icons-material/EditNote'
 import { toast } from 'react-hot-toast'
-import * as XLSX from 'xlsx'
+import { loadExcelForDownload } from '../../utils/loadExcelForDownload'
 import dayjs from 'dayjs'
 import {
   FORM_DETAIL_ACTION_BAR_SX,
@@ -40,7 +41,6 @@ import {
 } from '../../uiConstants'
 import {
   DOCUMENT_UPLOAD_ACCEPT,
-  DOCUMENT_UPLOAD_INFO_TEXT,
   DOCUMENT_UPLOAD_INVALID_SIZE_MESSAGE,
   DOCUMENT_UPLOAD_INVALID_TYPE_MESSAGE,
   validateDocumentUploadFiles,
@@ -165,9 +165,14 @@ function buildExtraRequestChangeFieldKeySet(fieldDefinitions) {
 }
 
 function UserFormDetail() {
+  const { form_id } = useParams()
+  // Never carry a previous RACM's evidence or draft into a new assignment.
+  return <AssignedRacm key={form_id} form_id={form_id} />
+}
+
+function AssignedRacm({ form_id }) {
   const theme = useTheme()
   const navigate = useNavigate()
-  const { form_id } = useParams()
   const [formData, setFormData] = useState(null)
   const isFailed = String(formData?.control_design_conclusion || '').trim().toLowerCase() === 'failed'
   const [loading, setLoading] = useState(true)
@@ -216,28 +221,43 @@ function UserFormDetail() {
   }, [])
 
   useEffect(() => {
-    if (form_id) {
-      fetchFormData()
-    }
+    const controller = new AbortController()
+    fetchFormData(controller.signal)
+    return () => controller.abort()
   }, [form_id])
 
   useEffect(() => {
     setRemarksDraftDirty(false)
   }, [form_id])
 
-  const fetchFormData = async () => {
+  const fetchFormData = async (signal) => {
     setLoading(true)
     setError(null)
     try {
       const response = await fetch(`${API_BASE_URL}/api/control-forms/${form_id}`, {
         method: 'GET',
+        signal,
         credentials: 'include',
       })
 
+      if (signal?.aborted) return
+      if (response.status === 403 || response.status === 404) {
+        setFormData(null)
+        const message = response.status === 403
+          ? 'This RACM is no longer assigned to you. Please contact your coordinator if you need access.'
+          : 'This RACM is no longer available.'
+        toast.error(message, { id: 'racm-unavailable', duration: 6000, style: { whiteSpace: 'normal' } })
+        navigate(ROLE_HOME_ROUTES.user, { replace: true })
+        return
+      }
+
       const data = await response.json()
+      if (signal?.aborted) return
 
       if (response.ok && data.success) {
         setFormData(data.data)
+        setChangeRequestHistory([])
+        setChangeRequestHistoryCount(Number(data.data.change_request_count || 0))
         if (!remarksDraftDirty) {
           setRemarksByUser(data.data.remarks_by_user || '')
         }
@@ -250,18 +270,15 @@ function UserFormDetail() {
         setRequestReason('')
         setDeficiencyResponseForm(buildDeficiencyResponseFormState(data.data))
         setDeficiencyResponseFiles([])
-      } else if (response.status === 403) {
-        // User is authenticated but not authorized (different email)
-        toast.error('You are not authorized to access this form')
-        navigate('/user/dashboard', { replace: true })
       } else {
         setError(data.message || 'Failed to fetch form data')
       }
     } catch (error) {
+      if (signal?.aborted) return
       console.error('Error fetching form data:', error)
       setError('Error fetching form data')
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }
 
@@ -311,13 +328,13 @@ function UserFormDetail() {
       }
 
       setChangeRequestHistory([])
-      setChangeRequestHistoryCount(0)
-      return []
+      toast.error('Could not load change request history')
+      return null
     } catch (error) {
       console.error('Error fetching change request history:', error)
       setChangeRequestHistory([])
-      setChangeRequestHistoryCount(0)
-      return []
+      toast.error('Could not load change request history')
+      return null
     } finally {
       setChangeRequestHistoryLoading(false)
     }
@@ -330,10 +347,6 @@ function UserFormDetail() {
     }
     fetchActiveChangeRequest()
   }, [formData?.pending_changes, form_id])
-
-  useEffect(() => {
-    fetchChangeRequestHistory()
-  }, [form_id])
 
   // Removed handleFieldChange - users can only edit remarks_by_user
 
@@ -784,7 +797,7 @@ function UserFormDetail() {
 
   const handleOpenChangeRequestHistoryDialog = async () => {
     if (changeRequestHistory.length === 0) {
-      await fetchChangeRequestHistory()
+      if (!await fetchChangeRequestHistory()) return
     }
     setChangeRequestHistoryDialogOpen(true)
   }
@@ -1022,7 +1035,7 @@ function UserFormDetail() {
       .filter(Boolean)
   }
 
-  const handleDownloadSampleRequired = () => {
+  const handleDownloadSampleRequired = async () => {
     const sampleRequiredValue = formData?.sample_required
     const rows = getSampleRequiredRows(sampleRequiredValue)
 
@@ -1036,6 +1049,8 @@ function UserFormDetail() {
       ...rows.map((row) => [row]),
     ]
 
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.aoa_to_sheet(worksheetRows)
     worksheet['!cols'] = [{ wch: 36 }]
 
@@ -2474,11 +2489,7 @@ function UserFormDetail() {
                           >
                             {uploadingUserDocuments ? 'Uploading...' : 'Upload Documents'}
                           </Button>
-                          <Tooltip title={DOCUMENT_UPLOAD_INFO_TEXT}>
-                            <IconButton size="small" aria-label="Document upload file types and size limit" sx={{ color: 'text.secondary' }}>
-                              <InfoOutlinedIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                          <DocumentUploadGuide files={selectedFiles} />
                         </Box>
                       )}
                     </Box>
@@ -3016,11 +3027,7 @@ function UserFormDetail() {
                             Upload Documents
                             <input hidden type="file" multiple accept={DOCUMENT_UPLOAD_ACCEPT} onChange={handleDeficiencyResponseFileSelect} />
                           </Button>
-                          <Tooltip title={DOCUMENT_UPLOAD_INFO_TEXT}>
-                            <IconButton size="small" aria-label="Document upload file types and size limit" sx={{ color: 'text.secondary', alignSelf: 'flex-start' }}>
-                              <InfoOutlinedIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                          <DocumentUploadGuide files={deficiencyResponseFiles} />
                           {deficiencyResponseFiles.map((file, index) => (
                             <Box key={`${file.name}-${file.size}-${file.lastModified}`} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                               <AttachFileIcon fontSize="small" sx={{ color: 'primary.main', flexShrink: 0 }} />

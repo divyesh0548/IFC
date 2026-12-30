@@ -4,6 +4,7 @@ const router = express.Router();
 const controller = require('../../controllers/approver/approver');
 const { verifyApproverAuth } = require('../../modules/auth/auth.middleware');
 
+router.get('/mapped-units', verifyApproverAuth, controller.getMappedUnits);
 router.get('/home-stats', verifyApproverAuth, controller.getHomeStats);
 router.get('/dashboard', verifyApproverAuth, controller.getDashboard);
 router.get('/pending-approvals', verifyApproverAuth, controller.getPendingApprovals);

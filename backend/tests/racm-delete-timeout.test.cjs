@@ -3,19 +3,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { getActiveRacmDeleteError } = require('../utils/racm_delete');
+const { getActiveRacmDeleteError, isRacmDeleteEnabled } = require('../utils/racm_delete');
 const source = fs.readFileSync(path.join(__dirname, '../controllers/control_form/control_form.js'), 'utf8');
 const start = source.indexOf('async function deleteControlForm(');
 const end = source.indexOf('\nasync function ', start + 30);
 
-async function remove({ active = false, denied = false, cleanupFails = false } = {}) {
+async function remove({ role = 'company_co', active = false, denied = false, cleanupFails = false } = {}) {
   const events = [];
   const tx = {};
   let transactionOpen = false;
   const handler = vm.runInNewContext(source.slice(start, end) + '\ndeleteControlForm', {
     console: { error() {} }, pool: {},
     prisma: {
-      ifcUser: { findFirst: async () => ({ role: 'company_co', companyIdentifier: 'C' }) },
+      ifcUser: { findFirst: async () => ({ role, companyIdentifier: 'C' }) },
       controlForm: { findFirst: async () => ({ companyIdentifier: 'C', unitId: 'U', active }) },
       async $transaction(callback, options = {}) {
         // Simulate the reported remote cleanup duration without a wall-clock wait.
@@ -26,7 +26,7 @@ async function remove({ active = false, denied = false, cleanupFails = false } =
         finally { transactionOpen = false; }
       },
     },
-    isRacmDeleteEnabled: () => true,
+    isRacmDeleteEnabled,
     getCoordinatorUnitAccessError: async () => denied ? { status: 403, message: 'Denied' } : null,
     getActiveRacmDeleteError,
     collectRacmS3DocumentKeys: async () => ['document'],
@@ -42,6 +42,21 @@ async function remove({ active = false, denied = false, cleanupFails = false } =
   });
   return { status, body, events };
 }
+
+test('production deletion is available only to company coordinators', async (t) => {
+  const previous = process.env.NODE_ENV;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  });
+  process.env.NODE_ENV = 'production';
+  assert.equal((await remove()).status, 200);
+  for (const role of ['user', 'approver', 'auditor', 'company_admin', 'siteadmin']) {
+    const result = await remove({ role });
+    assert.equal(result.status, 403);
+    assert.deepEqual(result.events, []);
+  }
+});
 
 test('cleanup taking longer than the five-second default can complete', async () => {
   const result = await remove();

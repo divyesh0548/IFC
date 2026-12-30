@@ -26,7 +26,7 @@ import TableCell from '@mui/material/TableCell'
 import TableContainer from '@mui/material/TableContainer'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
-import * as XLSX from 'xlsx'
+import { loadExcelForDownload } from '../../utils/loadExcelForDownload'
 import { toast } from 'react-hot-toast'
 import {
   FORM_DETAIL_CONTENT_STACK_SX,
@@ -258,7 +258,7 @@ function AuditorFormDetail() {
       .filter(Boolean)
   }
 
-  const handleDownloadSampleRequired = () => {
+  const handleDownloadSampleRequired = async () => {
     const rows = getSampleRequiredRows(formData?.sample_required)
 
     if (rows.length === 0) {
@@ -267,6 +267,8 @@ function AuditorFormDetail() {
     }
 
     const worksheetRows = [['Sample Required'], ...rows.map((row) => [row])]
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.aoa_to_sheet(worksheetRows)
     worksheet['!cols'] = [{ wch: 36 }]
     const workbook = XLSX.utils.book_new()

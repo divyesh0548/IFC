@@ -9,7 +9,7 @@ function CompanyCoIfcReport() {
       pptxTemplateUrl="/IFC_Report_Empty_Template.pptx"
       pptxDataEndpoint="/api/company-co/ifc-report/pptx-data"
       title="IFC Report"
-      subtitle="Scoped to your assigned units. Live aggregates refresh on each load."
+      subtitle="This page shows your assigned units. The PowerPoint export includes all company units."
       financialYearFilter
     />
   )

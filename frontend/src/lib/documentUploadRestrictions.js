@@ -1,45 +1,20 @@
-export const DOCUMENT_UPLOAD_MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
-
 export const DOCUMENT_UPLOAD_MAX_FILE_SIZE_MB = 100
+export const DOCUMENT_UPLOAD_MAX_FILE_SIZE_BYTES = DOCUMENT_UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
+export const DOCUMENT_UPLOAD_MAX_FILES = 20
+export const DOCUMENT_UPLOAD_MAX_REQUEST_MB = 500
 
-export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
-  '.pdf',
-  '.xls',
-  '.xlsx',
-  '.xlsm',
-  '.xlsb',
-  '.xlt',
-  '.xltx',
-  '.xltm',
-  '.xlam',
-  '.csv',
-  '.doc',
-  '.docx',
-  '.docm',
-  '.dot',
-  '.dotx',
-  '.dotm',
-  '.ppt',
-  '.pptx',
-  '.pptm',
-  '.pot',
-  '.potx',
-  '.potm',
-  '.pps',
-  '.ppsx',
-  '.ppsm',
-  '.txt',
-  '.zip',
-  '.rar',
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.gif',
-  '.bmp',
-  '.webp',
-  '.tif',
-  '.tiff',
-])
+export const DOCUMENT_EXTENSION_GROUPS = {
+  PDF: ['.pdf'],
+  Excel: ['.xls', '.xlsx', '.xlsm', '.xlsb', '.xlt', '.xltx', '.xltm', '.xlam'],
+  CSV: ['.csv'],
+  Word: ['.doc', '.docx', '.docm', '.dot', '.dotx', '.dotm'],
+  PowerPoint: ['.ppt', '.pptx', '.pptm', '.pot', '.potx', '.potm', '.pps', '.ppsx', '.ppsm'],
+  Text: ['.txt'],
+  Archives: ['.zip', '.rar'],
+  Images: ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tif', '.tiff'],
+}
+
+export const ALLOWED_DOCUMENT_EXTENSIONS = new Set(Object.values(DOCUMENT_EXTENSION_GROUPS).flat())
 
 export const DOCUMENT_UPLOAD_ACCEPT = Array.from(ALLOWED_DOCUMENT_EXTENSIONS).join(',')
 
@@ -48,9 +23,6 @@ export const DOCUMENT_UPLOAD_INVALID_TYPE_MESSAGE =
 
 export const DOCUMENT_UPLOAD_INVALID_SIZE_MESSAGE =
   `Each uploaded document must be ${DOCUMENT_UPLOAD_MAX_FILE_SIZE_MB} MB or smaller`
-
-export const DOCUMENT_UPLOAD_INFO_TEXT =
-  'Allowed: PDF, Excel, Word, PowerPoint, CSV, TXT, ZIP, RAR, and image files. Maximum size: 100 MB per file.'
 
 export function getFileExtension(fileName) {
   const lastDotIndex = String(fileName || '').lastIndexOf('.')

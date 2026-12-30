@@ -4,15 +4,7 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Typography from '@mui/material/Typography'
 import { useSyncGlobalLoading } from '../contexts/GlobalLoadingContext'
 import { useAuth } from '../contexts/AuthContext'
-
-const ROLE_DASHBOARDS = {
-  user: '/user/home',
-  company_co: '/company-co/home',
-  company_admin: '/company_admin/home',
-  approver: '/approver/home',
-  siteadmin: '/siteadmin/dashboard',
-  auditor: '/auditor/home',
-}
+import { afterLogin, authPath, returnTarget, ROLE_HOME_ROUTES } from '../utils/authRedirect'
 
 function RoleBasedProtectedRoute({ children, allowedRoles = [] }) {
   const location = useLocation()
@@ -46,15 +38,15 @@ function RoleBasedProtectedRoute({ children, allowedRoles = [] }) {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />
+    return <Navigate to={authPath('/login', returnTarget(location))} replace />
   }
 
   if (requiresPasswordUpdate && location.pathname !== '/update-password') {
-    return <Navigate to="/update-password" replace state={{ from: location }} />
+    return <Navigate to={afterLogin(userRole, returnTarget(location), true)} replace />
   }
 
   if (allowedRoles.length > 0 && !allowedRoles.includes(userRole)) {
-    const redirectPath = ROLE_DASHBOARDS[userRole] || '/login'
+    const redirectPath = ROLE_HOME_ROUTES[userRole] || '/login'
     return <Navigate to={redirectPath} replace />
   }
 

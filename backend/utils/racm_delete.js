@@ -45,10 +45,8 @@ async function deleteApproverAssignmentsForRacms(tx, { formIds, companyIdentifie
   return result.count;
 }
 
-const { isDevelopment } = require('./node_env');
-
-function isRacmDeleteEnabled() {
-  return isDevelopment();
+function isRacmDeleteEnabled(user) {
+  return user?.role === 'company_co';
 }
 
 /**

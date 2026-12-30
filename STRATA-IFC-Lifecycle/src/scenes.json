@@ -1,0 +1,77 @@
+[
+  {
+    "title": "Understanding the IFC lifecycle",
+    "cues": [
+      "Every organization faces financial and operational risks. An incorrect payment, an unauthorized transaction, or an inaccurate financial record can have significant consequences.",
+      "To manage these risks, organizations establish Internal Financial Controls, commonly known as IFC.",
+      "But how do organizations ensure that these controls are actually working?",
+      "Let's understand how the entire IFC cycle works through STRATA."
+    ]
+  },
+  {
+    "title": "Organizational structure",
+    "cues": [
+      "The process begins with the Site Administrator registering a company and appointing its Company Administrator.",
+      "The Company Administrator then establishes the organizational structure by defining different units, business processes and assigning Coordinators and Approvers.",
+      "Each stakeholder has a clearly defined responsibility throughout the IFC cycle."
+    ]
+  },
+  {
+    "title": "Risk and control mapping",
+    "cues": [
+      "The Company Coordinator brings together the organization's risks and corresponding controls through a Risk and Control Matrix, commonly known as RACM.",
+      "For example, consider the risk of a supplier being paid twice for the same invoice.",
+      "To prevent this, the organization may establish a control requiring every invoice to be verified against the purchase order and previous payment records before processing payment.",
+      "Similarly, multiple risks and controls are identified across business processes such as procurement, sales, inventory, payroll and financial reporting."
+    ]
+  },
+  {
+    "title": "Control assignment",
+    "cues": [
+      "Once the controls are defined, the Coordinator assigns each control to a responsible Process Owner and identifies the appropriate Approver.",
+      "Submission deadlines are established, and the controls are activated.",
+      "Process Owners are automatically notified about their responsibilities, with periodic reminders helping them meet their deadlines."
+    ]
+  },
+  {
+    "title": "Supporting evidence",
+    "cues": [
+      "The Process Owner is responsible for demonstrating that the assigned control has been performed.",
+      "In our supplier payment example, the Process Owner may provide verified invoices, purchase orders, payment records and approval documents as supporting evidence.",
+      "The Process Owner submits these documents along with relevant explanations for independent review."
+    ]
+  },
+  {
+    "title": "Review and effectiveness",
+    "cues": [
+      "The Approver examines the submitted evidence and determines whether the control is functioning as intended.",
+      "If the evidence is insufficient or requires clarification, the submission can be returned to the Process Owner for correction and resubmission.",
+      "If the control is functioning satisfactorily, it is marked as effective.",
+      "However, if a control fails to adequately address the identified risk, it is marked as ineffective, initiating the deficiency management process."
+    ]
+  },
+  {
+    "title": "Deficiency management",
+    "cues": [
+      "For ineffective controls, the Process Owner provides a mitigation plan or identifies compensating controls to address the associated risk.",
+      "For example, if duplicate invoice verification was not performed, the organization may introduce an automated duplicate invoice check or an additional level of payment approval.",
+      "The proposed response is then reviewed by the Approver, ensuring that identified deficiencies are appropriately addressed and documented."
+    ]
+  },
+  {
+    "title": "Monitoring and audit",
+    "cues": [
+      "Throughout the IFC cycle, Coordinators and Company Administrators monitor overall progress, pending submissions, overdue activities and identified deficiencies.",
+      "Auditors can independently examine control assessments, supporting evidence and review outcomes, ensuring transparency and accountability throughout the process."
+    ]
+  },
+  {
+    "title": "Reporting and improvement",
+    "cues": [
+      "At the end of the assessment cycle, consolidated IFC reports provide management with an overview of control effectiveness, identified weaknesses and outstanding corrective actions.",
+      "These findings help the organization strengthen its internal controls and prepare for subsequent assessment cycles.",
+      "Because Internal Financial Controls are a continuous process of identifying risks, evaluating controls and improving financial governance.",
+      "STRATA — Simplifying Controls. Strengthening Governance."
+    ]
+  }
+]

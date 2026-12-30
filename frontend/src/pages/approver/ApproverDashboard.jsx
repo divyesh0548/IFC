@@ -135,38 +135,15 @@ function ApproverDashboard() {
   }, [approver])
 
   useEffect(() => {
-    if (approver) {
-      bootstrapFilterOptions()
-      fetchForms()
-    }
+    if (!approver) return
+    const controller = new AbortController()
+    fetchForms(controller.signal)
+    return () => controller.abort()
   }, [approver, filterUnit])
-
-  const bootstrapFilterOptions = async () => {
-    try {
-      const response = await fetch(getApproverControlFormsUrl(), {
-        method: 'GET',
-        credentials: 'include',
-      })
-
-      const data = await response.json()
-
-      if (!response.ok || !data.success) {
-        console.error('Error loading approver filter options:', data.message)
-        return
-      }
-
-      const years = getDistinctFinancialYears(data.data)
-      setFinancialYearOptions(years)
-      setFinancialYearOptionsReady(true)
-      localStorage.setItem(STORAGE_KEYS.approverFinancialYears, JSON.stringify(years))
-    } catch (error) {
-      console.error('Error loading approver filter options:', error)
-    }
-  }
 
   const fetchMappedUnits = async () => {
     try {
-      const response = await fetch(apiUrl('/api/approver/home-stats'), {
+      const response = await fetch(apiUrl('/api/approver/mapped-units'), {
         method: 'GET',
         credentials: 'include',
       })
@@ -217,18 +194,20 @@ function ApproverDashboard() {
     return formatIndianDateTimeShared(value, 'N/A')
   }
 
-  const fetchForms = async () => {
+  const fetchForms = async (signal) => {
     setLoading(true)
     try {
       const url = getApproverControlFormsUrl()
 
       const response = await fetch(url, {
+        signal,
         method: 'GET',
         credentials: 'include',
       })
 
       const data = await response.json()
 
+      if (signal.aborted) return
       if (response.ok && data.success) {
         const sortedForms = [...data.data].sort((a, b) => {
           const dateA = parseDateValue(a.sent_for_approval_timestamp)?.getTime() || 0
@@ -237,19 +216,9 @@ function ApproverDashboard() {
         })
 
         const latestFinancialYears = getDistinctFinancialYears(data.data)
-        if (latestFinancialYears.length > 0) {
-          setFinancialYearOptions((currentOptions) => {
-            const mergedFinancialYears = [...new Set([...(currentOptions || []), ...latestFinancialYears])]
-              .sort((a, b) => a.localeCompare(b))
-
-            if (JSON.stringify(mergedFinancialYears) !== JSON.stringify(currentOptions)) {
-              localStorage.setItem(STORAGE_KEYS.approverFinancialYears, JSON.stringify(mergedFinancialYears))
-              return mergedFinancialYears
-            }
-
-            return currentOptions
-          })
-        }
+        setFinancialYearOptions(latestFinancialYears)
+        setFinancialYearOptionsReady(true)
+        localStorage.setItem(STORAGE_KEYS.approverFinancialYears, JSON.stringify(latestFinancialYears))
 
         setConclusionOptions(
           [...new Set(
@@ -266,9 +235,9 @@ function ApproverDashboard() {
         console.error('Error fetching forms:', data.message)
       }
     } catch (error) {
-      console.error('Error fetching forms:', error)
+      if (!signal.aborted) console.error('Error fetching forms:', error)
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
   }
 

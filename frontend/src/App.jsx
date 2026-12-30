@@ -9,6 +9,7 @@ import RoleBasedProtectedRoute from './components/RoleBasedProtectedRoute'
 import { Toaster } from 'react-hot-toast'
 import { GlobalLoadingProvider, useGlobalLoading } from './contexts/GlobalLoadingContext'
 import { useAuth } from './contexts/AuthContext'
+import { ROLE_HOME_ROUTES } from './utils/authRedirect'
 import { installGlobalAuthSessionHandler } from './utils/authSession'
 
 const Home = lazy(() => import('./pages/Home'))
@@ -150,15 +151,6 @@ function GlobalLoadingStrip() {
       }
     />
   )
-}
-
-const ROLE_HOME_ROUTES = {
-  user: '/user/home',
-  company_co: '/company-co/home',
-  company_admin: '/company_admin/home',
-  approver: '/approver/home',
-  auditor: '/auditor/home',
-  siteadmin: '/siteadmin/dashboard',
 }
 
 function CompanyCoLegacyPathRedirect() {

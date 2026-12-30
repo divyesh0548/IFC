@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { alpha, useTheme } from '@mui/material/styles'
 import Box from '@mui/material/Box'
@@ -13,21 +13,19 @@ import ArrowOutwardRoundedIcon from '@mui/icons-material/ArrowOutwardRounded'
 import InsightsRoundedIcon from '@mui/icons-material/InsightsRounded'
 import { toast } from 'react-hot-toast'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
-import { apiUrl, API_BASE_URL } from '../../config/api'
+import { apiUrl } from '../../config/api'
 import DashboardGreeting from '../../components/DashboardGreeting'
 import HomeHelpSupport from '../../components/help/HomeHelpSupport'
-import { clearStoredUserDisplayName, writeStoredUserDisplayName } from '../../storageKeys'
+import { clearStoredUserDisplayName, writeCachedUserProfile, writeStoredUserDisplayName } from '../../storageKeys'
 
-function normalizeStatus(status) {
-  return String(status || '').trim().toLowerCase()
-}
+const EMPTY_STATS = { totalRacms: 0, approvedRacms: 0, rejectedRacms: 0 }
 
 function UserHome() {
   const theme = useTheme()
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
   const [profile, setProfile] = useState(null)
-  const [forms, setForms] = useState([])
+  const [stats, setStats] = useState(EMPTY_STATS)
   useSyncGlobalLoading(loading)
 
   useEffect(() => {
@@ -36,17 +34,17 @@ function UserHome() {
     const fetchHomeData = async () => {
       setLoading(true)
       try {
-        const profileResponse = await fetch(apiUrl('/api/auth/profile'), {
-          method: 'GET',
-          credentials: 'include',
-        })
-        const profileData = await profileResponse.json()
-
-        if (profileResponse.status === 401) {
+        const [profileResponse, statsResponse] = await Promise.all([
+          fetch(apiUrl('/api/auth/profile'), { credentials: 'include' }),
+          fetch(apiUrl('/api/control-forms/stats?active=true'), { credentials: 'include' }),
+        ])
+        if (cancelled) return
+        if (profileResponse.status === 401 || statsResponse.status === 401) {
           navigate('/login', { replace: true })
           return
         }
 
+        const [profileData, statsData] = await Promise.all([profileResponse.json(), statsResponse.json()])
         if (!profileResponse.ok || !profileData?.success) {
           throw new Error(profileData?.message || 'Failed to fetch profile')
         }
@@ -54,43 +52,22 @@ function UserHome() {
         const nextProfile = profileData.profile || {}
         if (cancelled) return
         setProfile(nextProfile)
+        writeCachedUserProfile(nextProfile)
         if (String(nextProfile.emp_name || '').trim()) {
           writeStoredUserDisplayName(nextProfile.emp_name, 'User')
         } else {
           clearStoredUserDisplayName()
         }
 
-        if (!nextProfile.email_id) {
-          setForms([])
-          return
+        if (!statsResponse.ok || !statsData?.success) {
+          throw new Error(statsData?.message || 'Failed to fetch RACM stats')
         }
-
-        const formsResponse = await fetch(
-          `${API_BASE_URL}/api/control-forms?control_owner=${encodeURIComponent(nextProfile.email_id)}&active=true`,
-          {
-            method: 'GET',
-            credentials: 'include',
-          },
-        )
-        const formsData = await formsResponse.json()
-
-        if (formsResponse.status === 401) {
-          navigate('/login', { replace: true })
-          return
-        }
-
-        if (!formsResponse.ok || !formsData?.success) {
-          throw new Error(formsData?.message || 'Failed to fetch RACM stats')
-        }
-
-        if (!cancelled) {
-          setForms(Array.isArray(formsData.data) ? formsData.data : [])
-        }
+        setStats(statsData.data || EMPTY_STATS)
       } catch (error) {
         console.error('Failed to fetch user home data:', error)
         if (!cancelled) {
           toast.error('Failed to load user home data')
-          setForms([])
+          setStats(EMPTY_STATS)
         }
       } finally {
         if (!cancelled) {
@@ -105,26 +82,6 @@ function UserHome() {
       cancelled = true
     }
   }, [navigate])
-
-  const stats = useMemo(() => {
-    return forms.reduce(
-      (acc, form) => {
-        const status = normalizeStatus(form.status)
-        acc.totalRacms += 1
-        if (status === 'approved') {
-          acc.approvedRacms += 1
-        } else if (status === 'rejected') {
-          acc.rejectedRacms += 1
-        }
-        return acc
-      },
-      {
-        totalRacms: 0,
-        approvedRacms: 0,
-        rejectedRacms: 0,
-      },
-    )
-  }, [forms])
 
   const displayName = String(profile?.emp_name || '').trim()
   const unitNames = Array.isArray(profile?.unit_names)

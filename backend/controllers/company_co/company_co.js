@@ -26,6 +26,7 @@ const {
 } = require('../../utils/key_control_classification');
 const { classifyRiskHeatValue, isHighRiskHeatValue } = require('../../utils/risk_heat_classification');
 const {
+  classifyControlType,
   getAllowedClassificationValues,
   isAllowedClassificationValue,
   normalizeClassificationToken,
@@ -358,25 +359,6 @@ function buildCoordinatorDashboardWhereClause(scope, alias = 'cf') {
   };
 }
 
-function classifyDashboardControlType(value) {
-  const normalized = String(value || '').trim().toLowerCase();
-  if (!isAllowedClassificationValue('control_type_ma', value)) return 'unclassified';
-
-  if (normalized.includes('semi')) {
-    return 'semiAutomated';
-  }
-
-  if (normalized.includes('manual')) {
-    return 'manual';
-  }
-
-  if (normalized.includes('automated') || normalized.includes('automative')) {
-    return 'automated';
-  }
-
-  return 'unclassified';
-}
-
 async function getCoordinatorDashboardAggregateRow(scope, selectClause) {
   if (!scope.companyIdentifier) {
     return null;
@@ -459,8 +441,9 @@ async function getCoordinatorDashboardRacmRows(scope) {
   const result = await pool.query(
     `
       SELECT
-        cf.*,
-        ${controlFormsUtcOverridesSql('cf')}
+        cf.id, cf.form_id, cf.control_number, cf.unit_id, cf.business_process,
+        cf.financial_year, cf.active, cf.status, cf.control_design_conclusion,
+        cf.key_control, cf.control_type_ma, cf.nature_of_control, cf.risk_heat
       FROM control_forms cf
       WHERE ${whereClause}
       ORDER BY
@@ -473,7 +456,7 @@ async function getCoordinatorDashboardRacmRows(scope) {
   return result.rows.map((row) => ({
     ...row,
     key_control_classification: classifyKeyControlValue(row?.key_control),
-    control_type_classification: classifyDashboardControlType(row?.control_type_ma),
+    control_type_classification: classifyControlType(row?.control_type_ma),
     risk_heat_classification: classifyRiskHeatValue(row?.risk_heat),
   }));
 }
@@ -482,7 +465,7 @@ function filterKeyManualControls(rows) {
   return (rows || []).filter((row) => (
     isAllowedClassificationValue('key_control', row?.key_control) &&
     isKeyControlValue(row?.key_control) &&
-    classifyDashboardControlType(row?.control_type_ma) === 'manual'
+    classifyControlType(row?.control_type_ma) === 'manual'
   ));
 }
 
@@ -496,7 +479,7 @@ const KEY_CONTROL_VALUE_TOKENS = getAllowedClassificationValues('key_control')
   .filter((value) => isAllowedClassificationValue('key_control', value) && isKeyControlValue(value))
   .map(normalizeClassificationToken);
 const MANUAL_CONTROL_TYPE_TOKENS = getAllowedClassificationValues('control_type_ma')
-  .filter((value) => classifyDashboardControlType(value) === 'manual')
+  .filter((value) => classifyControlType(value) === 'manual')
   .map(normalizeClassificationToken);
 
 const KEY_MANUAL_CONTROL_SQL = `
@@ -568,7 +551,7 @@ async function getCoordinatorAssignedUnitScopedRacmRows({
     rows: result.rows.map((row) => ({
       ...row,
       key_control_classification: classifyKeyControlValue(row?.key_control),
-      control_type_classification: classifyDashboardControlType(row?.control_type_ma),
+      control_type_classification: classifyControlType(row?.control_type_ma),
       risk_heat_classification: classifyRiskHeatValue(row?.risk_heat),
     })),
   };
@@ -3268,55 +3251,39 @@ async function getDashboardNatureStats(req, res) {
   }
 }
 
+function summarizeControlTypes(rows) {
+  const counts = { manual: 0, automated: 0, semiAutomated: 0, notClassified: 0 };
+  const unknown = new Set();
+  for (const row of rows) {
+    const type = classifyControlType(row.control_type_ma);
+    const count = Number(row.control_count ?? 1);
+    if (type === 'unclassified') {
+      counts.notClassified += count;
+      unknown.add(normalizeDashboardDistinctValue(row.control_type_ma));
+    } else {
+      counts[type] += count;
+    }
+  }
+  return { ...counts, unclassifiedValues: [...unknown].sort((a, b) => a.localeCompare(b)) };
+}
+
 async function getDashboardControlTypeStats(req, res) {
   try {
     const scope = await getCoordinatorDashboardScope(req);
-
     if (!scope.companyIdentifier) {
-      return res.status(200).json({
-        success: true,
-        data: {
-          manual: 0,
-          automated: 0,
-          semiAutomated: 0,
-          notClassified: 0,
-          unclassifiedValues: [],
-        },
-      });
+      return res.status(200).json({ success: true, data: summarizeControlTypes([]) });
     }
 
-    const [row, unclassifiedValues] = await Promise.all([
-      getCoordinatorDashboardAggregateRow(
-        scope,
-        `
-          COUNT(*) FILTER (
-            WHERE LOWER(TRIM(COALESCE(cf.control_type_ma, ''))) = 'manual'
-          )::int AS manual,
-          COUNT(*) FILTER (
-            WHERE LOWER(TRIM(COALESCE(cf.control_type_ma, ''))) IN ('automated', 'automative')
-          )::int AS automated,
-          COUNT(*) FILTER (
-            WHERE LOWER(TRIM(COALESCE(cf.control_type_ma, ''))) LIKE '%semi%'
-          )::int AS semi_automated,
-          COUNT(*) FILTER (
-            WHERE LOWER(TRIM(COALESCE(cf.control_type_ma, ''))) NOT IN ('manual', 'automated', 'automative')
-              AND LOWER(TRIM(COALESCE(cf.control_type_ma, ''))) NOT LIKE '%semi%'
-          )::int AS not_classified
-        `
-      ),
-      getCoordinatorDashboardDistinctValues(scope, 'control_type_ma', ['manual', 'automated', 'automative', 'semi automated'], { includeEmpty: true }),
-    ]);
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        manual: Number(row?.manual || 0),
-        automated: Number(row?.automated || 0),
-        semiAutomated: Number(row?.semi_automated || 0),
-        notClassified: Number(row?.not_classified || 0),
-        unclassifiedValues,
-      },
-    });
+    // Group before transferring rows, then classify each distinct label once.
+    const { whereClause, params } = buildCoordinatorDashboardWhereClause(scope);
+    const result = await pool.query(
+      `SELECT cf.control_type_ma, COUNT(*)::int AS control_count
+       FROM control_forms cf
+       WHERE ${whereClause}
+       GROUP BY cf.control_type_ma`,
+      params
+    );
+    return res.status(200).json({ success: true, data: summarizeControlTypes(result.rows) });
   } catch (error) {
     console.error('Company coordinator dashboard control type stats error:', error);
     return res.status(error.statusCode || 500).json({
@@ -7456,7 +7423,7 @@ async function getIfcReportPptxData(req, res) {
     if (!financialYear) return res.json({ success: true, data: { financialYears } });
     if (!financialYears.includes(financialYear)) return res.status(400).json({ success: false, message: 'Select a financial year available for this company' });
 
-    const [companyResult, totalsResult, keyControlValuesResult, processesResult, riskHeatValuesResult, controlsResult] = await Promise.all([
+    const [companyResult, totalsResult, classificationValuesResult, processesResult, riskHeatValuesResult, controlsResult] = await Promise.all([
       pool.query('SELECT company_name FROM companies WHERE company_identifier = $1 LIMIT 1', [companyIdentifier]),
       pool.query(`
         SELECT COUNT(*)::int AS total_controls,
@@ -7467,13 +7434,10 @@ async function getIfcReportPptxData(req, res) {
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_design_conclusion,''))) = 'not effective')::int AS ineffective_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) IN ('preventive','preventing'))::int AS preventive_count,
           COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) = 'detective')::int AS detective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) LIKE '%corrective%')::int AS corrective_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) IN ('automated','automative'))::int AS automated_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) = 'manual')::int AS manual_count,
-          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(control_type_ma,''))) LIKE '%semi%')::int AS semi_automated_count
+          COUNT(*) FILTER (WHERE LOWER(TRIM(COALESCE(nature_of_control,''))) LIKE '%corrective%')::int AS corrective_count
         FROM control_forms WHERE company_identifier = $1 AND TRIM(COALESCE(financial_year,'')) = $2`, [companyIdentifier, financialYear]),
       pool.query(`
-        SELECT key_control
+        SELECT key_control, control_type_ma
         FROM control_forms
         WHERE company_identifier = $1
           AND TRIM(COALESCE(financial_year,'')) = $2
@@ -7516,7 +7480,15 @@ async function getIfcReportPptxData(req, res) {
         ORDER BY TRIM(cf.business_process), cf.control_number NULLS LAST, cf.form_id
       `, [companyIdentifier, financialYear]),
     ]);
-    const totals = { ...(totalsResult.rows[0] || {}), key_count: 0, non_key_count: 0 };
+    const types = summarizeControlTypes(classificationValuesResult.rows);
+    const totals = {
+      ...totalsResult.rows[0],
+      key_count: 0,
+      non_key_count: 0,
+      manual_count: types.manual,
+      automated_count: types.automated,
+      semi_automated_count: types.semiAutomated,
+    };
     const riskCategoryKeys = { high: 'high', medium: 'medium', low: 'low', unclassified: 'unclassified_risk' };
     const riskOutcomeKeys = {
       effective: 'effective',
@@ -7544,7 +7516,7 @@ async function getIfcReportPptxData(req, res) {
         riskCountsByProcess.set(businessProcess, processCounts);
       }
     }
-    for (const row of keyControlValuesResult.rows) {
+    for (const row of classificationValuesResult.rows) {
       const keyClass = classifyKeyControlValue(row.key_control);
       if (keyClass === 'key') totals.key_count += 1;
       else if (keyClass === 'nonKey') totals.non_key_count += 1;

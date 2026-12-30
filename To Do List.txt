@@ -17,3 +17,14 @@ Save the creator (company admin or coordinator) in the user's metadata.
 
 There is limit of 20 docs in one request for process owner. Discuss this.
 
+Check if the bulk self assign is working fine or not for company coordinator.
+
+Implement caching.
+
+Add favicon for website.
+
+RACM Assignment, fix that all bp filter.
+
+Implement a shared AI job queue for all three AI modules. For locking other processes. Also provide a loadin bar on the frontend.
+
+Provide sequencing in control columns also in mapping.

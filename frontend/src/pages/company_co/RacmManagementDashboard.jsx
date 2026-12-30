@@ -295,7 +295,7 @@ function RacmManagementDashboard() {
     }
 
     try {
-      const url = `${API_BASE_URL}/api/control-forms?company_identifier=${encodeURIComponent(companyId)}`
+      const url = `${API_BASE_URL}/api/control-forms?view=filters&company_identifier=${encodeURIComponent(companyId)}`
       const response = await fetch(url, {
         method: 'GET',
         credentials: 'include',
@@ -346,6 +346,7 @@ function RacmManagementDashboard() {
   const buildFormsListUrl = ({ includePagination = true, extraParams = {} } = {}) => {
     const params = new URLSearchParams({
       company_identifier: companyIdentifier,
+      view: 'table',
     })
 
     if (includePagination) {
@@ -412,6 +413,7 @@ function RacmManagementDashboard() {
     try {
       const params = new URLSearchParams({
         company_identifier: companyIdentifier,
+        view: 'table',
         pending_changes: 'true',
         page: '1',
         page_size: '500',
@@ -443,6 +445,7 @@ function RacmManagementDashboard() {
     try {
       const params = new URLSearchParams({
         company_identifier: companyIdentifier,
+        view: 'table',
         deficiency_action_status: 'true',
         page: '1',
         page_size: '500',
@@ -548,45 +551,13 @@ function RacmManagementDashboard() {
 
     setSelectingMissingDueDateForms(true)
     try {
-      const pageSize = 100
-      const baseUrl = new URL(
-        buildFormsListUrl({ includePagination: true, extraParams: { page: 1, page_size: pageSize } }),
-        window.location.origin
-      )
-      const missingDueDateFormIds = new Set()
-      let pageNumber = 1
-      let pageCount = 1
-
-      while (pageNumber <= pageCount) {
-        const pageUrl = new URL(baseUrl)
-        pageUrl.searchParams.set('page', String(pageNumber))
-        pageUrl.searchParams.set('page_size', String(pageSize))
-
-        const response = await fetch(pageUrl.toString(), {
-          method: 'GET',
-          credentials: 'include',
-        })
-        const data = await response.json()
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || 'Failed to find RACMs without due dates')
-        }
-
-        const pageForms = Array.isArray(data.data) ? data.data : []
-        pageForms.forEach((form) => {
-          const dueDate = form?.due_date
-          if ((dueDate === null || dueDate === undefined || String(dueDate).trim() === '') && form?.form_id) {
-            missingDueDateFormIds.add(form.form_id)
-          }
-        })
-
-        if (pageNumber === 1) {
-          const totalForms = Number(data.count || 0)
-          pageCount = Math.max(1, Math.ceil(totalForms / pageSize))
-        }
-        if (pageForms.length === 0) break
-        pageNumber += 1
+      const url = buildFormsListUrl({ includePagination: false, extraParams: { view: 'missing_due_dates' } })
+      const response = await fetch(url, { credentials: 'include' })
+      const data = await response.json()
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to find RACMs without due dates')
       }
-
+      const missingDueDateFormIds = new Set(data.data.map((row) => row.form_id))
       setSelectedForms(missingDueDateFormIds)
       if (missingDueDateFormIds.size > 0) {
         toast.success(`Selected ${missingDueDateFormIds.size} RACM(s) without due dates from the filtered results`)
@@ -846,10 +817,7 @@ function RacmManagementDashboard() {
           continue
         }
 
-        const hasSampleDoc =
-          form?.sample_doc !== null &&
-          form?.sample_doc !== undefined &&
-          String(form.sample_doc).trim() !== ''
+        const hasSampleDoc = form?.has_sample_doc
         if (!hasSampleDoc) {
           sampleDocMissingFormIds.push(form.form_id)
         }
@@ -906,10 +874,7 @@ function RacmManagementDashboard() {
         continue
       }
 
-      const hasSampleDoc =
-        form?.sample_doc !== null &&
-        form?.sample_doc !== undefined &&
-        String(form.sample_doc).trim() !== ''
+      const hasSampleDoc = form?.has_sample_doc
       if (!hasSampleDoc) {
         sampleDocMissingFormIds.push(form.form_id)
       }

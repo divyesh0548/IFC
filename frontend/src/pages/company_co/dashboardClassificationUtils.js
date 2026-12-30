@@ -50,17 +50,7 @@ const classifyNatureOfControl = (value) => {
   return 'unclassified'
 }
 
-const classifyControlType = (value) => {
-  if (!isAllowedClassificationValue('control_type_ma', value)) {
-    return 'unclassified'
-  }
-
-  const token = normalizeClassificationToken(value)
-  if (token.includes('semi')) return 'semiAutomated'
-  if (token === 'manual') return 'manual'
-  if (token.includes('automat')) return 'automated'
-  return 'unclassified'
-}
+const getControlType = (form) => form?.control_type_classification || 'unclassified'
 
 const formatProcessName = (value) => {
   const normalized = String(value || '').trim()
@@ -135,12 +125,11 @@ const matchesDashboardFilters = (form, filters = {}) => {
 
 const getUnclassifiedFlags = (form) => {
   const natureRaw = getFieldValue(form, 'nature_of_control', 'natureOfControl')
-  const typeRaw = getFieldValue(form, 'control_type_ma', 'controlTypeMa')
 
   // Prefer the canonical classification returned by the backend.
   const key = classifyKeyControlValue(form) === 'unclassified'
   const nature = !isAllowedClassificationValue('nature_of_control', natureRaw)
-  const type = !isAllowedClassificationValue('control_type_ma', typeRaw)
+  const type = getControlType(form) === 'unclassified'
 
   return {
     key,
@@ -204,7 +193,7 @@ export {
   isTruthyActiveValue,
   getFieldValue,
   classifyNatureOfControl,
-  classifyControlType,
+  getControlType,
   classifyKeyControlValue,
   classifyRiskHeatValue,
   isKeyControlValue,

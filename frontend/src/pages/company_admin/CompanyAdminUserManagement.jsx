@@ -30,7 +30,7 @@ import DeleteIcon from '@mui/icons-material/Delete'
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded'
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded'
 import { toast } from 'react-hot-toast'
-import * as XLSX from 'xlsx'
+import { loadExcelForDownload } from '../../utils/loadExcelForDownload'
 import { apiUrl } from '../../config/api'
 import { useSyncGlobalLoading } from '../../contexts/GlobalLoadingContext'
 import { useAuth } from '../../contexts/AuthContext'
@@ -211,6 +211,7 @@ function CompanyAdminUserManagement() {
 
     try {
       const arrayBuffer = await file.arrayBuffer()
+      const XLSX = await import('xlsx')
       const workbook = XLSX.read(arrayBuffer, { type: 'array' })
       const worksheet = workbook.Sheets[workbook.SheetNames[0]]
       const rows = XLSX.utils.sheet_to_json(worksheet, { defval: '' })
@@ -290,11 +291,13 @@ function CompanyAdminUserManagement() {
     await executeBulkUpload()
   }
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (filteredUsers.length === 0) {
       toast.error('No users available for export')
       return
     }
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.json_to_sheet(filteredUsers.map((user) => ({
       Name: user.emp_name || '-',
       'Email ID': user.email_id || '-',
@@ -506,7 +509,9 @@ function CompanyAdminUserManagement() {
           <Button
             variant="outlined"
             startIcon={<DownloadRoundedIcon />}
-            onClick={() => {
+            onClick={async () => {
+              const XLSX = await loadExcelForDownload()
+              if (!XLSX) return
               const worksheet = XLSX.utils.aoa_to_sheet([bulkUploadRequiredHeaders])
               const workbook = XLSX.utils.book_new()
               XLSX.utils.book_append_sheet(workbook, worksheet, 'Bulk Users Template')

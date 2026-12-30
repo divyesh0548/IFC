@@ -185,8 +185,11 @@ function mapTemplateFieldRow(row) {
   };
 }
 
-async function insertFixedTemplateFields(client, templateId, { includeDefaultKeywords = true } = {}) {
-  for (const field of RACM_FIXED_TEMPLATE_FIELDS) {
+async function insertFixedTemplateFields(client, templateId, {
+  includeDefaultKeywords = true,
+  fields = RACM_FIXED_TEMPLATE_FIELDS,
+} = {}) {
+  for (const field of fields) {
     const keywords = includeDefaultKeywords
       ? normalizeKeywords(DEFAULT_EXCEL_KEYWORDS_BY_FIELD[field.fieldKey] || [])
       : [];
@@ -374,9 +377,22 @@ async function getTemplateWithFieldsById(client, templateId) {
     return { ok: false, message: 'Template not found' };
   }
 
-  await insertFixedTemplateFields(client, template.id, { includeDefaultKeywords: true });
-  const fields = await getTemplateFields(client, template.id);
-  const templateWithCount = await enrichTemplateRowWithLinkedCount(client, template);
+  // A detail view should not rewrite every fixed field on every visit.
+  let [fields, templateWithCount] = await Promise.all([
+    getTemplateFields(client, template.id),
+    enrichTemplateRowWithLinkedCount(client, template),
+  ]);
+  const byKey = new Map(fields.map(field => [field.field_key, field]));
+  const outdated = RACM_FIXED_TEMPLATE_FIELDS.filter(field => {
+    const stored = byKey.get(field.fieldKey);
+    return !stored?.is_fixed || !stored.is_locked || stored.label !== field.label
+      || stored.section_key !== field.sectionKey || stored.display_order !== field.displayOrder
+      || JSON.stringify(stored.excel_keywords) !== JSON.stringify(normalizeKeywords(DEFAULT_EXCEL_KEYWORDS_BY_FIELD[field.fieldKey] || []));
+  });
+  if (outdated.length) {
+    await insertFixedTemplateFields(client, template.id, { fields: outdated });
+    fields = await getTemplateFields(client, template.id);
+  }
   return {
     ok: true,
     template: templateWithCount,

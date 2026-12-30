@@ -6,6 +6,7 @@ dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
 
 const { prisma } = require('../../lib/prisma');
 const { requestControlSummary } = require('./ollama_client');
+const { classifyControlType } = require('../../utils/control_classification_allowed_values');
 const { isKeyControlValue } = require('../../utils/key_control_classification');
 
 function normalizeValue(value) {
@@ -13,7 +14,7 @@ function normalizeValue(value) {
 }
 
 function isManualKeyControl(row) {
-  const controlTypeMa = normalizeValue(row.controlTypeMa);
+  const controlTypeMa = classifyControlType(row.controlTypeMa);
 
   return isKeyControlValue(row.keyControl) && controlTypeMa === 'manual';
 }

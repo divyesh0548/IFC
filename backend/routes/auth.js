@@ -79,7 +79,11 @@ router.post('/login', async (req, res) => {
     getPasswordPepper();
 
     // Query the ifc_users table
-    const query = `SELECT *, ${createdAtUtcSql('created_at')} FROM ifc_users WHERE email_id = $1`;
+    const query = `SELECT u.id, u.email_id, u.role, u.password, u.temp_login, u.emp_name,
+                          u.company_identifier, c.company_name
+                   FROM ifc_users u
+                   LEFT JOIN companies c ON c.company_identifier = u.company_identifier
+                   WHERE u.email_id = $1`;
     const result = await pool.query(query, [email_id]);
 
     if (result.rows.length === 0) {
@@ -147,6 +151,7 @@ router.post('/login', async (req, res) => {
         email_id: user.email_id,
         role: user.role,
         company_identifier: user.company_identifier,
+        company_name: user.company_name,
         emp_name: user.emp_name
       },
       requiresPasswordUpdate: user.role !== 'siteadmin' && Boolean(user.temp_login)

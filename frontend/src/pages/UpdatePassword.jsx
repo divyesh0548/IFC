@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import BrandLogo from '../components/BrandLogo'
-import { useNavigate } from 'react-router-dom'
+import { afterLogin, authPath } from '../utils/authRedirect'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { alpha, useTheme } from '@mui/material/styles'
 import Button from '@mui/material/Button'
 import Alert from '@mui/material/Alert'
@@ -21,15 +22,6 @@ import { useAuth } from '../contexts/AuthContext'
 import { useSyncGlobalLoading } from '../contexts/GlobalLoadingContext'
 import { apiUrl } from '../config/api'
 
-const ROLE_HOME_ROUTES = {
-  user: '/user/home',
-  company_co: '/company-co/home',
-  company_admin: '/company_admin/home',
-  approver: '/approver/home',
-  siteadmin: '/siteadmin/dashboard',
-  auditor: '/auditor/home',
-}
-
 const filledFieldSx = (theme) => ({
   '& .MuiFilledInput-root': {
     borderRadius: 2.5,
@@ -49,6 +41,9 @@ function UpdatePassword() {
   const theme = useTheme()
   const { toggleTheme, mode } = useThemeMode()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const redirect = params.get('redirect')
+  const loginPath = authPath('/login', redirect)
   const {
     loading: authLoading,
     isAuthenticated,
@@ -76,9 +71,9 @@ function UpdatePassword() {
       return
     }
     if (!isAuthenticated) {
-      navigate('/login', { replace: true })
+      navigate(loginPath, { replace: true })
     }
-  }, [authLoading, isAuthenticated, navigate, userRole])
+  }, [authLoading, isAuthenticated, loginPath, navigate, userRole])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -121,7 +116,7 @@ function UpdatePassword() {
 
       if (response.status === 401) {
         toast.error(data.message || 'Your session has expired. Please login again.')
-        navigate('/login', { replace: true })
+        navigate(loginPath, { replace: true })
         return
       }
 
@@ -133,8 +128,7 @@ function UpdatePassword() {
           setSession(user, false)
         }
         const updatedRole = data.user?.role || userRole
-        const dest = (updatedRole && ROLE_HOME_ROUTES[updatedRole]) || '/login'
-        navigate(dest, { replace: true })
+        navigate(afterLogin(updatedRole, redirect), { replace: true })
       } else {
         setError(data.message || 'Failed to update password')
         toast.error(data.message || 'Failed to update password')

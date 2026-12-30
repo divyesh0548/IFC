@@ -38,7 +38,7 @@ import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import CloseIcon from '@mui/icons-material/Close';
 import { toast } from 'react-hot-toast'
-import * as XLSX from 'xlsx'
+import { loadExcelForDownload } from '../../utils/loadExcelForDownload'
 import dayjs from 'dayjs'
 import {
   FORM_DETAIL_ACTION_BAR_SX,
@@ -132,7 +132,6 @@ function FormDetail() {
   const { controlFrequencyOptions } = useControlFrequencyOptions()
   const [saving, setSaving] = useState(false)
   const [uploadingSampling, setUploadingSampling] = useState(false)
-  const [samplingExists, setSamplingExists] = useState(false)
   const [sampleDocsDialogOpen, setSampleDocsDialogOpen] = useState(false)
   const [userDocsDialogOpen, setUserDocsDialogOpen] = useState(false)
   const [deletingSampleDocId, setDeletingSampleDocId] = useState(null)
@@ -263,10 +262,6 @@ function FormDetail() {
     fetchActiveChangeRequest()
   }, [formData?.pending_changes, form_id])
 
-  useEffect(() => {
-    fetchChangeRequestHistory()
-  }, [form_id])
-
   const fetchFormData = async () => {
     setLoading(true)
     setError(null)
@@ -280,13 +275,12 @@ function FormDetail() {
 
       if (response.ok && data.success) {
         setFormData(data.data)
+        setChangeRequestHistory([])
+        setChangeRequestHistoryCount(Number(data.data.change_request_count || 0))
         console.log('formData', data.data)
         if (!remarksDraftDirty) {
           setRemarksByUser(data.data?.remarks_by_user || '')
         }
-        // Check if sampling document exists
-        const samplingCheck = await checkSamplingExists()
-        setSamplingExists(samplingCheck)
         setDeficiencyResponseForm(buildDeficiencyResponseFormState(data.data))
         setDeficiencyResponseFiles([])
       } else {
@@ -355,13 +349,13 @@ function FormDetail() {
       }
 
       setChangeRequestHistory([])
-      setChangeRequestHistoryCount(0)
-      return []
+      toast.error('Could not load change request history')
+      return null
     } catch (error) {
       console.error('Error fetching change request history:', error)
       setChangeRequestHistory([])
-      setChangeRequestHistoryCount(0)
-      return []
+      toast.error('Could not load change request history')
+      return null
     } finally {
       setChangeRequestHistoryLoading(false)
     }
@@ -1119,7 +1113,6 @@ function FormDetail() {
         setActiveChangeRequest(null)
         setReviewDecisions({})
         fetchFormData()
-        fetchChangeRequestHistory()
       } else {
         toast.error(data.message || 'Failed to review suggested changes')
       }
@@ -1133,7 +1126,7 @@ function FormDetail() {
 
   const handleOpenChangeRequestHistoryDialog = async () => {
     if (changeRequestHistory.length === 0) {
-      await fetchChangeRequestHistory()
+      if (!await fetchChangeRequestHistory()) return
     }
     setChangeRequestHistoryDialogOpen(true)
   }
@@ -1321,25 +1314,6 @@ function FormDetail() {
 
   const hasSampleDocs = () => getSampleDocs().length > 0
 
-  const checkSamplingExists = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/control-forms/${form_id}/check-sampling-exists`, {
-        method: 'GET',
-        credentials: 'include',
-      })
-
-      const data = await response.json()
-
-      if (response.ok && data.success) {
-        return data.exists
-      }
-      return false
-    } catch (error) {
-      console.error('Error checking sampling document:', error)
-      return false
-    }
-  }
-
   const handleOpenSampleDocsDialog = () => {
     setSampleDocsDialogOpen(true)
   }
@@ -1421,7 +1395,6 @@ function FormDetail() {
             ...uploadedDocs,
           ],
         }))
-        setSamplingExists(true)
         fetchFormData()
       } else {
         toast.error(data.message || 'Failed to upload sampling Excel file')
@@ -1548,8 +1521,6 @@ function FormDetail() {
             sample_doc: remainingDocs[remainingDocs.length - 1]?.sample_doc || null,
           }
         })
-        const remainingCount = sampleDocs.filter((item) => String(item.id) !== String(docId)).length
-        setSamplingExists(remainingCount > 0)
         fetchFormData()
       } else {
         toast.error(data.message || 'Failed to delete sample document')
@@ -1981,7 +1952,7 @@ function FormDetail() {
       .filter(Boolean)
   }
 
-  const handleDownloadSampleRequired = () => {
+  const handleDownloadSampleRequired = async () => {
     const sampleRequiredValue = formData?.sample_required
     const rows = getSampleRequiredRows(sampleRequiredValue)
 
@@ -1995,6 +1966,8 @@ function FormDetail() {
       ...rows.map((row) => [row]),
     ]
 
+    const XLSX = await loadExcelForDownload()
+    if (!XLSX) return
     const worksheet = XLSX.utils.aoa_to_sheet(worksheetRows)
     worksheet['!cols'] = [{ wch: 36 }]
 
@@ -2965,7 +2938,7 @@ function FormDetail() {
                       disabled={uploadingSampling}
                       fullWidth
                       variant="outlined"
-                      startIcon={sampleDocCount > 0 || samplingExists ? <CheckCircleIcon /> : <CloudUploadIcon />}
+                      startIcon={sampleDocCount > 0 ? <CheckCircleIcon /> : <CloudUploadIcon />}
                       sx={{
                         py: 1.5,
                         fontWeight: 600,
