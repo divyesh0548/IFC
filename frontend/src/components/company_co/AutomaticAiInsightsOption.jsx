@@ -123,7 +123,7 @@ export default function AutomaticAiInsightsOption({
             ) : null}
             {availability.keyManual ? (
               <Button component={Link} to="/company-co/key-manual-ai-insights" target="_blank" rel="noopener" size="small">
-                View Key + Manual AI Insights
+                View Automation Opportunities (Key + Manual)
               </Button>
             ) : null}
           </Box>

@@ -411,10 +411,10 @@ function KeyManualAiInsightsSummary() {
     <Box sx={DASHBOARD_PAGE_OUTER_SX}>
       <Paper sx={{ ...DASHBOARD_PAPER_SX, p: 3 }}>
         <Typography variant="h5" sx={{ fontWeight: 700 }}>
-          Key + Manual AI Insights
+          Automation Opportunities (Key + Manual)
         </Typography>
         <Typography variant="body2" sx={{ ...PAGE_SUBHEADER_TEXT_SX, mt: 0.75 }}>
-          Key and manual controls only. Select controls from one unit and generate a summary. Generating again replaces the saved summary for that control.
+          Review potential ways to reduce manual effort by automating selected key and manual controls. Select controls from one unit and generate a summary; generating again replaces that control’s saved summary.
         </Typography>
 
         <AiSummaryAvailabilityWarning endpoint="/api/company-co/ai-insights/key-manual-summary/availability" />
@@ -661,7 +661,7 @@ function KeyManualAiInsightsSummary() {
       </Paper>
 
       <Dialog open={reportOpen} onClose={() => !reportLoading && setReportOpen(false)} fullWidth maxWidth="lg">
-        <DialogTitle>Key + Manual Report</DialogTitle>
+        <DialogTitle>Automation Opportunities (Key + Manual)</DialogTitle>
         <DialogContent>
           {reportLoading ? (
             <Typography variant="body2" color="text.secondary">Loading report...</Typography>

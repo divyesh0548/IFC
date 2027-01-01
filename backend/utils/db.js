@@ -3,6 +3,7 @@
  * Import { pool } from this module everywhere; do not create new Pool() elsewhere.
  */
 const { Pool } = require('pg');
+const attachedPgClientErrorHandlers = new WeakSet();
 
 /**
  * Build `pg` Pool config:
@@ -102,12 +103,15 @@ function formatDbConnectionError(error) {
 }
 
 function attachPgClientErrorHandler(client) {
+  if (attachedPgClientErrorHandlers.has(client)) return;
+  attachedPgClientErrorHandlers.add(client);
   const handler = (error) => {
     console.error('PostgreSQL client error:', error?.message || error);
   };
   client.on('error', handler);
-  return () => client.removeListener('error', handler);
 }
+
+pool.on('acquire', attachPgClientErrorHandler);
 
 async function connectPgClient() {
   const client = await pool.connect();

@@ -89,7 +89,7 @@ const BREADCRUMB_RULES = [
     build: (home) => [
       homeItem(home),
       { label: 'Control Dispersion', to: '/company-co/control-dispersion-dashboard' },
-      { label: 'Key + Manual AI Insights' },
+      { label: 'Automation Opportunities (Key + Manual)' },
     ],
   },
   {

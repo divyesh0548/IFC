@@ -95,6 +95,8 @@ function drawReportHeader(state, {
   financialYear,
   controlsReviewed,
   controlsLabel = 'Controls reviewed',
+  showBusinessProcess = true,
+  showControlsReviewed = true,
 }) {
   const { doc, margin, contentWidth, pageWidth } = state
   let { y } = state
@@ -109,16 +111,22 @@ function drawReportHeader(state, {
   doc.setFontSize(10)
   doc.setTextColor(...COLORS.text)
   y = addWrapped(doc, `${companyName}  |  ${unitName}`, margin, y, contentWidth, 5)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(11)
-  y = addWrapped(doc, businessProcess, margin, y + 1, contentWidth, 5)
+  if (showBusinessProcess && businessProcess) {
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(11)
+    y = addWrapped(doc, businessProcess, margin, y + 1, contentWidth, 5)
+  }
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)
   doc.setTextColor(...COLORS.muted)
+  const reportDetails = [
+    `Financial year: ${financialYear}`,
+    showControlsReviewed ? `${controlsLabel}: ${controlsReviewed}` : '',
+  ].filter(Boolean).join('   ·   ')
   y = addWrapped(
     doc,
-    `Financial year: ${financialYear}   ·   ${controlsLabel}: ${controlsReviewed}`,
+    reportDetails,
     margin,
     y + 1,
     contentWidth,
@@ -229,52 +237,85 @@ export async function downloadKeyManualReportPdf(reportData) {
   const controls = header.controls
 
   drawReportHeader(state, {
-    title: 'Key + Manual Report',
+    title: 'Automation Opportunities (Key + Manual)',
     companyName: header.companyName,
     unitName: header.unitName,
-    businessProcess: header.businessProcess,
+    businessProcess: '',
     financialYear: header.financialYear,
-    controlsReviewed: Number(reportData?.meta?.controls_reviewed ?? controls.length),
+    controlsReviewed: 0,
+    showBusinessProcess: false,
+    showControlsReviewed: false,
   })
-  drawSummaryRow(state, [
-    { label: 'Controls reviewed', value: controls.length, tone: 'neutral' },
-  ])
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(9)
+  doc.setTextColor(...COLORS.muted)
+  state.y = addWrapped(
+    doc,
+    'Potential ways to reduce manual effort by applying automation to selected key and manual controls. Review each opportunity before implementation.',
+    margin,
+    state.y,
+    contentWidth,
+    4.5,
+  ) + 4
 
-  drawSectionTitle(state, 'Automation opportunities')
   if (controls.length === 0) {
     drawEmpty(state)
   } else {
+    const controlsByBusinessProcess = new Map()
     controls.forEach((control) => {
-      state.y = ensureSpace(doc, state.y, 16)
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(10)
-      doc.setTextColor(...COLORS.black)
-      state.y = addWrapped(doc, String(control.control_number || control.form_id || 'Control'), margin, state.y, contentWidth, 4.5)
+      const businessProcess = safeText(control.business_process) || 'Business Process not specified'
+      const group = controlsByBusinessProcess.get(businessProcess) || []
+      group.push(control)
+      controlsByBusinessProcess.set(businessProcess, group)
+    })
 
-      const sections = parseAutomationOpportunity(control.rationalisation_opportunity)
-      if (!sections || sections.length === 0) {
-        doc.setFont('helvetica', 'normal')
-        doc.setFontSize(9)
-        doc.setTextColor(...COLORS.text)
-        const raw = safeText(control.rationalisation_opportunity) || 'Summary is empty.'
-        state.y = addWrapped(doc, raw, margin, state.y + 1, contentWidth, 4)
-      } else {
-        sections.forEach((section) => {
-          state.y = ensureSpace(doc, state.y, 12)
-          doc.setFont('helvetica', 'bold')
+    for (const [businessProcess, processControls] of [...controlsByBusinessProcess.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))) {
+      state.y = ensureSpace(doc, state.y, 14)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(11)
+      doc.setTextColor(...COLORS.black)
+      state.y = addWrapped(
+        doc,
+        `${businessProcess} — ${processControls.length} control${processControls.length === 1 ? '' : 's'} covered`,
+        margin,
+        state.y,
+        contentWidth,
+        5,
+      ) + 2
+
+      processControls.forEach((control) => {
+        state.y = ensureSpace(doc, state.y, 16)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(10)
+        doc.setTextColor(...COLORS.black)
+        state.y = addWrapped(doc, String(control.control_number || control.form_id || 'Control'), margin, state.y, contentWidth, 4.5)
+
+        const sections = parseAutomationOpportunity(control.rationalisation_opportunity)
+        if (!sections || sections.length === 0) {
+          doc.setFont('helvetica', 'normal')
           doc.setFontSize(9)
           doc.setTextColor(...COLORS.text)
-          state.y = addWrapped(doc, section.label, margin + 3, state.y + 2, contentWidth - 3, 4)
-          doc.setFont('helvetica', 'normal')
-          state.y = addWrapped(doc, section.value, margin + 3, state.y + 0.5, contentWidth - 3, 4)
-        })
-      }
-      state.y += 5
-    })
+          const raw = safeText(control.rationalisation_opportunity) || 'Summary is empty.'
+          state.y = addWrapped(doc, raw, margin, state.y + 1, contentWidth, 4)
+        } else {
+          sections.forEach((section) => {
+            state.y = ensureSpace(doc, state.y, 12)
+            doc.setFont('helvetica', 'bold')
+            doc.setFontSize(9)
+            doc.setTextColor(...COLORS.text)
+            state.y = addWrapped(doc, section.label, margin + 3, state.y + 2, contentWidth - 3, 4)
+            doc.setFont('helvetica', 'normal')
+            state.y = addWrapped(doc, section.value, margin + 3, state.y + 0.5, contentWidth - 3, 4)
+          })
+        }
+        state.y += 5
+      })
+    }
   }
 
-  drawFooter(state, 'Key + Manual Report')
-  doc.save(`key_manual_report_${header.unitPart}_${header.bpPart}_${fileStamp()}.pdf`)
+  drawFooter(state, 'Automation Opportunities (Key + Manual)')
+  doc.save(`automation_opportunities_${header.unitPart}_${fileStamp()}.pdf`)
 }
 
 export async function downloadRiskAnalysisReportPdf(reportData) {
