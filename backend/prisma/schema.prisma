@@ -107,6 +107,7 @@ model IfcUser {
   authVersion           BigInt          @default(0) @map("auth_version") @ignore
   password              String          @map("password") @db.VarChar(255)
   role                  String          @map("role") @db.VarChar(50)
+  createdByRole         String?         @map("created_by_role") @db.VarChar(50)
   createdAt             DateTime?       @default(now()) @map("created_at") @db.Timestamp(6)
   tempLogin             Boolean?        @default(false) @map("temp_login")
   companyIdentifier     String?         @map("company_identifier") @db.VarChar(255)

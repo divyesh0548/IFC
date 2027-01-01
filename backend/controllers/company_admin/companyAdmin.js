@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { pool } = require('../../utils/db');
 const { hashPassword, getPasswordPepper } = require('../../utils/password');
-const { encryptTempPassword, sendUserCreationEmail } = require('../../utils/login_email');
+const { encryptTempPassword } = require('../../utils/login_email');
 const { getMobileValidationError, normalizeMobileDigits } = require('../../utils/mobile_validation');
 const {
   listBusinessProcessesForCompany,
@@ -42,14 +42,6 @@ function normalizeUnitIds(unitIds) {
   )];
 }
 
-async function getCompanyName(client, companyIdentifier) {
-  const result = await client.query(
-    'SELECT company_name FROM companies WHERE company_identifier = $1 LIMIT 1',
-    [companyIdentifier]
-  );
-  return result.rows[0]?.company_name || companyIdentifier;
-}
-
 async function assertUnitsBelongToCompany(client, companyIdentifier, unitIds) {
   if (unitIds.length === 0) return;
 
@@ -75,6 +67,7 @@ async function createTempLoginUser(client, {
   companyIdentifier,
   emailId,
   role,
+  createdByRole,
   empCode,
   empName,
   designation,
@@ -101,9 +94,10 @@ async function createTempLoginUser(client, {
         department,
         mobile,
         login_email_sent,
-        temp_password_encrypted
+        temp_password_encrypted,
+        created_by_role
       )
-      VALUES ($1, $2, $3, $4, TRUE, $5, $6, $7, $8, $9, FALSE, $10)
+      VALUES ($1, $2, $3, $4, TRUE, $5, $6, $7, $8, $9, FALSE, $10, $11)
       RETURNING id, email_id, role, company_identifier, emp_name
     `,
     [
@@ -117,33 +111,11 @@ async function createTempLoginUser(client, {
       department || null,
       mobile || null,
       tempPasswordEncrypted,
+      createdByRole,
     ]
   );
 
-  return {
-    user: result.rows[0],
-    tempPassword,
-  };
-}
-
-async function sendCreationEmail({ user, tempPassword, companyName, admin }) {
-  try {
-    const emailSent = await sendUserCreationEmail(pool, {
-      userId: user.id,
-      emailId: user.email_id,
-      role: user.role,
-      userName: user.emp_name,
-      coordinatorName: admin.emp_name || 'Company Admin',
-      coordinatorEmail: admin.email_id,
-      companyName,
-      tempPassword,
-    });
-    if (!emailSent) {
-      console.warn(`Warning: failed to send login email to ${user.email_id}`);
-    }
-  } catch (emailError) {
-    console.error(`User creation email error for ${user.email_id}:`, emailError);
-  }
+  return result.rows[0];
 }
 
 async function getUnitManagement(req, res) {
@@ -436,10 +408,11 @@ async function createRoleUser(req, res, role) {
     await client.query('BEGIN');
     await assertUnitsBelongToCompany(client, companyIdentifier, unitIds);
 
-    const { user, tempPassword } = await createTempLoginUser(client, {
+    const user = await createTempLoginUser(client, {
       companyIdentifier,
       emailId,
       role,
+      createdByRole: req.user.role,
       empCode: String(req.body?.emp_code || '').trim() || null,
       empName: String(req.body?.emp_name || '').trim() || null,
       designation: String(req.body?.designation || '').trim() || null,
@@ -480,10 +453,7 @@ async function createRoleUser(req, res, role) {
       }
     }
 
-    const companyName = await getCompanyName(client, companyIdentifier);
     await client.query('COMMIT');
-
-    await sendCreationEmail({ user, tempPassword, companyName, admin: req.user });
 
     return res.status(201).json({
       success: true,
@@ -698,7 +668,6 @@ async function createUsersBulk(req, res) {
 
   try {
     await assertUnitsBelongToCompany(client, companyIdentifier, unitIds);
-    const companyName = await getCompanyName(client, companyIdentifier);
     const createdUsers = [];
     const duplicateRows = [];
     const skippedRows = [];
@@ -726,10 +695,11 @@ async function createUsersBulk(req, res) {
 
       await client.query('BEGIN');
       try {
-        const { user, tempPassword } = await createTempLoginUser(client, {
+        const user = await createTempLoginUser(client, {
           companyIdentifier,
           emailId,
           role,
+          createdByRole: req.user.role,
           empName: String(row?.emp_name || '').trim() || null,
           designation: String(row?.designation || '').trim() || null,
           department: String(row?.department || '').trim() || null,
@@ -748,7 +718,7 @@ async function createUsersBulk(req, res) {
         }
 
         await client.query('COMMIT');
-        createdUsers.push({ user, tempPassword, rowNumber });
+        createdUsers.push(user);
       } catch (error) {
         await client.query('ROLLBACK');
         if (error.code === '23505') {
@@ -757,15 +727,6 @@ async function createUsersBulk(req, res) {
         }
         throw error;
       }
-    }
-
-    for (const created of createdUsers) {
-      await sendCreationEmail({
-        user: created.user,
-        tempPassword: created.tempPassword,
-        companyName,
-        admin: req.user,
-      });
     }
 
     return res.status(201).json({

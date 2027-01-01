@@ -13,7 +13,7 @@ const {
   listRiskAnalysisBusinessProcesses,
 } = require('../../ai_summary/risk_analysis/risk_analysis_master');
 const { hashPassword, getPasswordPepper } = require('../../utils/password');
-const { encryptTempPassword, sendUserCreationEmail } = require('../../utils/login_email');
+const { encryptTempPassword } = require('../../utils/login_email');
 const { sendEmail } = require('../../utils/send_email');
 const {
   createBusinessProcessMasterEntry,
@@ -97,15 +97,6 @@ function generateUnitIdentifier(unitName) {
   const randomPart = crypto.randomBytes(2).toString('hex').toUpperCase().substring(0, 4);
 
   return (namePart + randomPart).substring(0, 10);
-}
-
-async function getCompanyName(companyIdentifier) {
-  if (!companyIdentifier) return null;
-  const company = await prisma.company.findUnique({
-    where: { companyIdentifier },
-    select: { companyName: true },
-  });
-  return company?.companyName || null;
 }
 
 const DASHBOARD_EMPTY_VALUE_LABEL = '(empty)';
@@ -2299,6 +2290,7 @@ async function createUnitMappedPrivilegedUser(client, coordinator, payload = {},
       emailId,
       password: tempPasswordHash,
       role: config.role,
+      createdByRole: coordinator.role,
       companyIdentifier,
       tempLogin: true,
       loginEmailSent: false,
@@ -2320,7 +2312,6 @@ async function createUnitMappedPrivilegedUser(client, coordinator, payload = {},
       company_identifier: createdUser.companyIdentifier,
     },
     loginEmailQueued: true,
-    tempPassword,
   };
 }
 
@@ -4621,12 +4612,9 @@ async function createUnitCoordinator(req, res) {
   const client = await pool.connect();
 
   try {
-    const companyName = await getCompanyName(req.user.company_identifier);
-    const coordinatorName = String(req.user.emp_name || '').trim() || 'Company Coordinator';
-
     await client.query('BEGIN');
 
-    const { user, loginEmailQueued, tempPassword } = await createUnitMappedPrivilegedUser(
+    const { user, loginEmailQueued } = await createUnitMappedPrivilegedUser(
       client,
       req.user,
       req.body,
@@ -4634,23 +4622,6 @@ async function createUnitCoordinator(req, res) {
     );
 
     await client.query('COMMIT');
-
-    try {
-      const emailSent = await sendUserCreationEmail(pool, {
-        userId: user.id,
-        emailId: user.email_id,
-        role: user.role,
-        coordinatorEmail: req.user.email_id,
-        coordinatorName,
-        companyName,
-        tempPassword,
-      });
-      if (!emailSent) {
-        console.warn(`Warning: failed to send coordinator creation email to ${user.email_id}`);
-      }
-    } catch (emailError) {
-      console.error('Coordinator creation email error:', emailError);
-    }
 
     return res.status(201).json({
       success: true,
@@ -4688,12 +4659,9 @@ async function createUnitApprover(req, res) {
   const client = await pool.connect();
 
   try {
-    const companyName = await getCompanyName(req.user.company_identifier);
-    const coordinatorName = String(req.user.emp_name || '').trim() || 'Company Coordinator';
-
     await client.query('BEGIN');
 
-    const { user, loginEmailQueued, tempPassword } = await createUnitMappedPrivilegedUser(
+    const { user, loginEmailQueued } = await createUnitMappedPrivilegedUser(
       client,
       req.user,
       req.body,
@@ -4701,23 +4669,6 @@ async function createUnitApprover(req, res) {
     );
 
     await client.query('COMMIT');
-
-    try {
-      const emailSent = await sendUserCreationEmail(pool, {
-        userId: user.id,
-        emailId: user.email_id,
-        role: user.role,
-        coordinatorEmail: req.user.email_id,
-        coordinatorName,
-        companyName,
-        tempPassword,
-      });
-      if (!emailSent) {
-        console.warn(`Warning: failed to send approver creation email to ${user.email_id}`);
-      }
-    } catch (emailError) {
-      console.error('Approver creation email error:', emailError);
-    }
 
     return res.status(201).json({
       success: true,
@@ -5083,10 +5034,8 @@ async function createUser(req, res) {
     }
 
     getPasswordPepper();
-    const companyName = await getCompanyName(companyIdentifier);
-    const coordinatorName = String(coordinator.emp_name || '').trim() || 'Company Coordinator';
 
-    const { user: newUser, loginEmailQueued, tempPassword, empName: createdEmpName } = await prisma.$transaction(async (tx) => {
+    const { user: newUser, loginEmailQueued } = await prisma.$transaction(async (tx) => {
       const mappedUnits = await getCoordinatorMappedUnits(companyIdentifier, coordinatorEmail);
       const mappedUnitIds = new Set(
         mappedUnits
@@ -5178,8 +5127,6 @@ async function createUser(req, res) {
             membershipAdded: true,
           },
           loginEmailQueued: false,
-          tempPassword: null,
-          empName: existingUser.empName || empName,
         };
       }
 
@@ -5192,6 +5139,7 @@ async function createUser(req, res) {
           emailId,
           password: tempPasswordHash,
           role: 'user',
+          createdByRole: coordinator.role,
           companyIdentifier,
           tempLogin: true,
           empCode,
@@ -5229,32 +5177,8 @@ async function createUser(req, res) {
           membershipAdded: false,
         },
         loginEmailQueued: true,
-        tempPassword,
-        empName,
       };
     });
-
-    if (loginEmailQueued && tempPassword) {
-      try {
-        const emailSent = await sendUserCreationEmail(pool, {
-          userId: newUser.id,
-          emailId: newUser.email_id,
-          role: newUser.role,
-          userName: createdEmpName,
-          coordinatorName,
-          coordinatorEmail: coordinator.email_id,
-          companyName,
-          tempPassword,
-        });
-        if (!emailSent) {
-          console.warn(`Warning: failed to send user creation email to ${newUser.email_id}`);
-        }
-      } catch (emailError) {
-        console.error('User creation email error:', emailError);
-      }
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 500));
 
     return res.status(loginEmailQueued ? 201 : 200).json({
       success: true,
@@ -5435,8 +5359,6 @@ async function createUsersBulk(req, res) {
     const duplicateRows = [];
     const skippedRows = [];
     getPasswordPepper();
-    const companyName = await getCompanyName(companyIdentifier);
-    const coordinatorName = String(coordinator.emp_name || '').trim() || 'Company Coordinator';
 
     const coordinatorEmail = normalizeEmail(coordinator.email_id);
     if (selectedUnitIds.length > 0) {
@@ -5586,8 +5508,6 @@ async function createUsersBulk(req, res) {
           unit_id: unitIdsToAdd[0] || null,
           unit_ids: [...new Set([...existingMembershipUnitIds, ...unitIdsToAdd])],
           loginEmailQueued: false,
-          tempPassword: null,
-          emp_name: item.payload?.emp_name || null,
           membershipAdded: true,
         });
         continue;
@@ -5598,38 +5518,42 @@ async function createUsersBulk(req, res) {
       const tempPasswordEncrypted = encryptTempPassword(tempPassword);
 
       try {
-        const createdUser = await prisma.ifcUser.create({
-          data: {
-            emailId,
-            password: tempPasswordHash,
-            role: 'user',
-            companyIdentifier,
-            tempLogin: true,
-            empCode: null,
-            empName: item.payload?.emp_name || null,
-            designation: item.payload?.designation || null,
-            department: item.payload?.department || null,
-            mobile: mobileValue,
-            loginEmailSent: false,
-            tempPasswordEncrypted,
-          },
-          select: {
-            id: true,
-            emailId: true,
-            companyIdentifier: true,
-          },
-        });
-
-        if (payloadUnitIds.length > 0) {
-          await prisma.userUnitMembership.createMany({
-            data: payloadUnitIds.map((unitId) => ({
+        const createdUser = await prisma.$transaction(async (tx) => {
+          const newUser = await tx.ifcUser.create({
+            data: {
+              emailId,
+              password: tempPasswordHash,
+              role: 'user',
+              createdByRole: coordinator.role,
               companyIdentifier,
-              userEmailId: emailId,
-              unitId,
-            })),
-            skipDuplicates: true,
+              tempLogin: true,
+              empCode: null,
+              empName: item.payload?.emp_name || null,
+              designation: item.payload?.designation || null,
+              department: item.payload?.department || null,
+              mobile: mobileValue,
+              loginEmailSent: false,
+              tempPasswordEncrypted,
+            },
+            select: {
+              id: true,
+              emailId: true,
+              companyIdentifier: true,
+            },
           });
-        }
+
+          if (payloadUnitIds.length > 0) {
+            await tx.userUnitMembership.createMany({
+              data: payloadUnitIds.map((unitId) => ({
+                companyIdentifier,
+                userEmailId: emailId,
+                unitId,
+              })),
+              skipDuplicates: true,
+            });
+          }
+          return newUser;
+        });
 
         existingUsersByEmail.set(emailId, {
           id: createdUser.id,
@@ -5646,8 +5570,6 @@ async function createUsersBulk(req, res) {
           unit_id: payloadUnitIds[0] || null,
           unit_ids: payloadUnitIds,
           loginEmailQueued: true,
-          tempPassword,
-          emp_name: item.payload?.emp_name || null,
           membershipAdded: false,
         });
       } catch (createError) {
@@ -5667,34 +5589,10 @@ async function createUsersBulk(req, res) {
       }
     }
 
-    for (const createdUser of createdUsers) {
-      if (!createdUser.loginEmailQueued || !createdUser.tempPassword) {
-        continue;
-      }
-
-      try {
-        const emailSent = await sendUserCreationEmail(pool, {
-          userId: createdUser.id,
-          emailId: createdUser.email_id,
-          role: createdUser.role,
-          userName: createdUser.emp_name,
-          coordinatorName,
-          coordinatorEmail: coordinator.email_id,
-          companyName,
-          tempPassword: createdUser.tempPassword,
-        });
-        if (!emailSent) {
-          console.warn(`Warning: failed to send user creation email to ${createdUser.email_id}`);
-        }
-      } catch (emailError) {
-        console.error(`User creation email error for ${createdUser.email_id}:`, emailError);
-      }
-    }
-
     return res.status(201).json({
       success: true,
       message: `Created ${createdUsers.length} user(s) successfully`,
-      createdUsers: createdUsers.map(({ tempPassword: _tempPassword, emp_name: _empName, ...rest }) => rest),
+      createdUsers,
       skippedEmails,
       skippedRows: [
         ...duplicateRows,

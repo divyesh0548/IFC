@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { pool } = require('../../utils/db');
 const { prisma } = require('../../lib/prisma');
 const { hashPassword, getPasswordPepper } = require('../../utils/password');
-const { encryptTempPassword, sendUserCreationEmail } = require('../../utils/login_email');
+const { encryptTempPassword } = require('../../utils/login_email');
 const { createBusinessProcessMasterEntry } = require('../../utils/business_process_master');
 const {
   getMobileValidationError,
@@ -264,7 +264,7 @@ async function createCompanyAdmin(req, res) {
     const tempPasswordHash = await hashPassword(tempPassword);
     const tempPasswordEncrypted = encryptTempPassword(tempPassword);
 
-    const { company, companyAdmin } = await prisma.$transaction(async (tx) => {
+    const companyAdmin = await prisma.$transaction(async (tx) => {
       const existingCompany = await tx.company.findUnique({
         where: { companyIdentifier: company_identifier },
         select: {
@@ -296,6 +296,7 @@ async function createCompanyAdmin(req, res) {
           emailId,
           password: tempPasswordHash,
           role: 'company_admin',
+          createdByRole: req.user.role,
           companyIdentifier: company_identifier,
           empName,
           mobile,
@@ -316,29 +317,8 @@ async function createCompanyAdmin(req, res) {
         },
       });
 
-      return {
-        company: existingCompany,
-        companyAdmin: createdCompanyAdmin,
-      };
+      return createdCompanyAdmin;
     });
-
-    try {
-      const emailSent = await sendUserCreationEmail(pool, {
-        userId: companyAdmin.id,
-        emailId: companyAdmin.emailId,
-        role: companyAdmin.role,
-        userName: companyAdmin.empName || 'Company Admin',
-        coordinatorName: req.user?.emp_name || 'Site Admin',
-        coordinatorEmail: req.user?.email_id,
-        companyName: company.companyName || company.companyIdentifier,
-        tempPassword,
-      });
-      if (!emailSent) {
-        console.warn(`Warning: failed to send company admin creation email to ${companyAdmin.emailId}`);
-      }
-    } catch (emailError) {
-      console.error(`Company admin creation email error for ${companyAdmin.emailId}:`, emailError);
-    }
 
     return res.status(201).json({
       success: true,
@@ -497,6 +477,7 @@ async function createCompany(req, res) {
             emailId,
             password: tempPasswordHash,
             role: 'company_admin',
+            createdByRole: req.user.role,
             companyIdentifier: company_identifier,
             tempLogin: true,
             mobile: companyAdminEntry.mobile,
@@ -515,7 +496,6 @@ async function createCompany(req, res) {
           email_id: createdCompanyAdmin.emailId,
           role: createdCompanyAdmin.role,
           company_identifier: createdCompanyAdmin.companyIdentifier,
-          tempPassword,
         });
       }
 
@@ -531,28 +511,6 @@ async function createCompany(req, res) {
       timeout: 30000,
     });
 
-    for (const companyAdmin of companyAdmins) {
-      try {
-        const emailSent = await sendUserCreationEmail(pool, {
-          userId: companyAdmin.id,
-          emailId: companyAdmin.email_id,
-          role: companyAdmin.role,
-          userName: 'Company Admin',
-          coordinatorName: req.user?.emp_name || 'Site Admin',
-          coordinatorEmail: req.user?.email_id,
-          companyName: company_name,
-          tempPassword: companyAdmin.tempPassword,
-        });
-        if (!emailSent) {
-          console.warn(`Warning: failed to send company admin creation email to ${companyAdmin.email_id}`);
-        }
-      } catch (emailError) {
-        console.error(`Company admin creation email error for ${companyAdmin.email_id}:`, emailError);
-      }
-    }
-
-    const responseCompanyAdmins = companyAdmins.map(({ tempPassword: _tempPassword, ...companyAdmin }) => companyAdmin);
-
     res.status(201).json({
       success: true,
       message: 'Company created successfully',
@@ -561,7 +519,7 @@ async function createCompany(req, res) {
         company_identifier: company.company_identifier,
         company_name: company_name
       },
-      company_admins: responseCompanyAdmins
+      company_admins: companyAdmins
     });
 
   } catch (error) {
@@ -785,12 +743,13 @@ async function createAuditor(req, res) {
           role,
           temp_login,
           login_email_sent,
-          temp_password_encrypted
+          temp_password_encrypted,
+          created_by_role
         )
-        VALUES ($1, $2, $3, $4, 'auditor', TRUE, FALSE, $5)
+        VALUES ($1, $2, $3, $4, 'auditor', TRUE, FALSE, $5, $6)
         RETURNING id, email_id, emp_name, mobile, role, ${utcTs('created_at')}, temp_login, login_email_sent
       `,
-      [emailId, empName, userMobile, tempPasswordHash, tempPasswordEncrypted]
+      [emailId, empName, userMobile, tempPasswordHash, tempPasswordEncrypted, req.user.role]
     );
 
     await client.query('COMMIT');

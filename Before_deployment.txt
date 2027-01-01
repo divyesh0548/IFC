@@ -1,0 +1,1 @@
+Test the user creation and email body. For coordinator and admin based creation.

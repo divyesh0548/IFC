@@ -13,8 +13,9 @@ async function fetchPendingLoginEmailUsers(client, limit = 25) {
         u.email_id,
         u.role,
         u.emp_name,
+        u.created_by_role,
         u.temp_password_encrypted,
-        c.company_name
+        COALESCE(NULLIF(TRIM(c.company_name), ''), u.company_identifier) AS company_name
       FROM ifc_users u
       LEFT JOIN companies c
         ON c.company_identifier = u.company_identifier

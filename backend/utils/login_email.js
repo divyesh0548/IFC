@@ -22,18 +22,28 @@ function buildUserCreationEmail({
   emailId,
   role,
   userName,
-  coordinatorName,
-  coordinatorEmail,
+  createdByRole,
   companyName,
   tempPassword,
 }) {
-  const genericGreetingLabel = String(role || '').trim().toLowerCase() === 'approver' ? 'Approver' : 'User';
+  const roleLabels = {
+    company_admin: 'Company Admin',
+    company_co: 'Company Coordinator',
+    siteadmin: 'Site Admin',
+    approver: 'Approver',
+    auditor: 'Auditor',
+  };
+  const normalizedRole = String(role || '').trim().toLowerCase();
+  const genericGreetingLabel = roleLabels[normalizedRole] || 'User';
   const resolvedUserName = String(userName || '').trim() || genericGreetingLabel;
-  const resolvedCoordinatorName = String(coordinatorName || '').trim() || 'Company Admin';
+  const creatorLabel = roleLabels[String(createdByRole || '').trim().toLowerCase()];
+  const senderLabel = creatorLabel || 'IFC Team';
   const resolvedCompanyName = String(companyName || '').trim() || 'IFC';
   const portalUrl = getPortalUrl();
   const welcomeVideoUrl = `${portalUrl}/welcome-video`;
-  const normalizedRole = String(role || '').trim().toLowerCase();
+  const introduction = creatorLabel
+    ? `I am ${creatorLabel} at ${resolvedCompanyName} organization.`
+    : `Welcome to the IFC portal for ${resolvedCompanyName}.`;
   const welcomeSubject = 'Welcome to STRATA - IFC Portal';
 
   if (normalizedRole === 'auditor') {
@@ -81,7 +91,7 @@ Portal: ${portalUrl}
 If you need any assistance during setup, please reach out to the siteadmin.
 
 Thanks & Regards,
-${resolvedCoordinatorName}`,
+${senderLabel}`,
     };
   }
 
@@ -92,7 +102,7 @@ ${resolvedCoordinatorName}`,
 
 Hope you're having a good week!
 
-I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
+${introduction} We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
 
 You have been assigned as Company Coordinator in ${resolvedCompanyName}
 
@@ -109,7 +119,7 @@ Password: ${tempPassword}
 Portal: ${portalUrl}
 
 Thanks & Regards,
-${resolvedCoordinatorName}
+${senderLabel}
 ${resolvedCompanyName}`,
     };
   }
@@ -121,7 +131,7 @@ ${resolvedCompanyName}`,
 
 Hope you're having a good week!
 
-I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
+${introduction} We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
 
 You have been assigned as approver in ${resolvedCompanyName}
 
@@ -138,7 +148,7 @@ Password: ${tempPassword}
 Portal: ${portalUrl}
 
 Thanks & Regards,
-${resolvedCoordinatorName}
+${senderLabel}
 ${resolvedCompanyName}`,
     };
   }
@@ -149,7 +159,7 @@ ${resolvedCompanyName}`,
 
 Hope you're having a good week!
 
-I am ${resolvedCoordinatorName} at ${resolvedCompanyName} organization. We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
+${introduction} We have been engaged to carry out an internal financial control review. This is a yearly exercise. If you have not participated before, we’ve put together a short introductory video (just a few minutes) to get you up to speed. You can watch it here: ${welcomeVideoUrl}
 
 Here is a brief overview of Internal Financial Controls.
 
@@ -166,7 +176,7 @@ Password: ${tempPassword}
 Portal: ${portalUrl}
 
 Thanks & Regards,
-${resolvedCoordinatorName}
+${senderLabel}
 ${resolvedCompanyName}`,
   };
 }
@@ -240,30 +250,6 @@ async function deliverLoginEmail(client, userId, emailId, emailPayload) {
   }
 }
 
-async function sendUserCreationEmail(client, {
-  userId,
-  emailId,
-  role,
-  userName,
-  coordinatorName,
-  coordinatorEmail,
-  companyName,
-  tempPassword,
-}) {
-  const emailPayload = buildUserCreationEmail({
-    emailId,
-    role,
-    userName,
-    coordinatorName,
-    coordinatorEmail,
-    companyName,
-    tempPassword,
-  });
-
-  const result = await deliverLoginEmail(client, userId, emailId, emailPayload);
-  return result === 'sent' || result === 'skipped';
-}
-
 async function sendPendingLoginEmail(client, userRow) {
   const emailId = String(userRow.email_id || '').trim();
   if (!emailId || !userRow.temp_password_encrypted) {
@@ -275,6 +261,7 @@ async function sendPendingLoginEmail(client, userRow) {
     emailId,
     role: userRow.role,
     userName: userRow.emp_name,
+    createdByRole: userRow.created_by_role,
     companyName: userRow.company_name,
     tempPassword,
   });
@@ -286,6 +273,5 @@ module.exports = {
   encryptTempPassword,
   decryptTempPassword,
   buildUserCreationEmail,
-  sendUserCreationEmail,
   sendPendingLoginEmail,
 };
